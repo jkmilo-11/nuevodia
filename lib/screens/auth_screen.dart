@@ -477,11 +477,13 @@ class _SunWelcomeDialogState extends State<_SunWelcomeDialog>
                   angle: -0.12 + (_controller.value * 0.24),
                   child: ScaleTransition(scale: _scale, child: child),
                 ),
-                child: const Text('🌞', style: TextStyle(fontSize: 82)),
+                child: const ExcludeSemantics(
+                  child: Text('🌞', style: TextStyle(fontSize: 82)),
+                ),
               ),
               const SizedBox(height: 12),
               const Text(
-                '¡Bienvenido!',
+                '¡Te damos la bienvenida!',
                 style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
               ),
               const SizedBox(height: 6),

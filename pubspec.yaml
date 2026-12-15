@@ -1,5 +1,5 @@
 name: nuevodia
-description: "A new Flutter project."
+description: "NuevoDia: finanzas personales con ingresos, gastos, metas de ahorro y presupuesto 50/30/20."
 # The following line prevents the package from being accidentally published to
 # pub.dev using `flutter pub publish`. This is preferred for private packages.
 publish_to: 'none' # Remove this line if you wish to publish to pub.dev
@@ -32,12 +32,8 @@ dependencies:
     sdk: flutter
   material_ui: ^1.1.0
 
-  # The following adds the Cupertino Icons font to your application.
-  # Use with the CupertinoIcons class for iOS style icons.
-  cupertino_icons: ^1.0.8
   sqflite: ^2.4.6
   sqflite_common_ffi_web: ^1.2.2
-  path: ^1.9.1
   crypto: ^3.0.8
   fl_chart: ^1.3.1
   flutter_secure_storage: ^11.2.0
