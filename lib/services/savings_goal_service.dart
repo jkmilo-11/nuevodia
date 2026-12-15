@@ -3,6 +3,10 @@ import '../database/database_helper.dart';
 class SavingsGoalService {
   final DatabaseHelper _helper = DatabaseHelper.instance;
 
+  /// Los montos se comparan en centavos para evitar errores de redondeo
+  /// de `double` (por ejemplo, 0.1 + 0.2 > 0.3).
+  static int _cents(double value) => (value * 100).round();
+
   // Crear una meta de ahorro.
   Future<int> createGoal({
     required int userId,
@@ -59,7 +63,7 @@ class SavingsGoalService {
     }
 
     final savedAmount = (goals.first['saved_amount'] as num).toDouble();
-    if (targetAmount < savedAmount) {
+    if (_cents(targetAmount) < _cents(savedAmount)) {
       throw ArgumentError(
         'El objetivo no puede ser menor que el dinero ya ahorrado.',
       );
@@ -133,7 +137,9 @@ class SavingsGoalService {
     final currentSaved = (goal['saved_amount'] as num).toDouble();
     final targetAmount = (goal['target_amount'] as num).toDouble();
 
-    if (currentSaved + amount > targetAmount) {
+    final newSavedCents = _cents(currentSaved) + _cents(amount);
+
+    if (newSavedCents > _cents(targetAmount)) {
       throw ArgumentError(
         'El aporte supera el dinero que falta para completar la meta.',
       );
@@ -141,7 +147,7 @@ class SavingsGoalService {
 
     await db.update(
       'savings_goals',
-      {'saved_amount': currentSaved + amount},
+      {'saved_amount': newSavedCents / 100},
       where: 'id = ? AND user_id = ?',
       whereArgs: [goalId, userId],
     );

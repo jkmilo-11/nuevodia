@@ -1,30 +1,36 @@
-// This is a basic Flutter widget test.
-//
-// To perform an interaction with a widget in your test, use the WidgetTester
-// utility in the flutter_test package. For example, you can send tap and scroll
-// gestures. You can also use WidgetTester to find child widgets in the widget
-// tree, read text, and verify that the values of widget properties are correct.
-
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:material_ui/material_ui.dart';
 
 import 'package:nuevodia/main.dart';
 
 void main() {
-  testWidgets('Counter increments smoke test', (WidgetTester tester) async {
-    // Build our app and trigger a frame.
+  testWidgets('la app abre en la pantalla de inicio de sesión', (
+    WidgetTester tester,
+  ) async {
+    FlutterSecureStorage.setMockInitialValues({
+      'remembered_login_email': 'ana@correo.com',
+      'remembered_login_password': 'no-deberia-usarse',
+    });
+
     await tester.pumpWidget(const NuevoDiaApp());
+    await tester.pumpAndSettle();
 
-    // Verify that our counter starts at 0.
-    expect(find.text('0'), findsOneWidget);
-    expect(find.text('1'), findsNothing);
+    expect(find.text('Iniciar sesión'), findsOneWidget);
+    expect(find.text('Correo electrónico'), findsOneWidget);
+    expect(find.text('Contraseña'), findsOneWidget);
 
-    // Tap the '+' icon and trigger a frame.
-    await tester.tap(find.byIcon(Icons.add));
-    await tester.pump();
+    // Solo se recuerda el correo; la contraseña antigua no se rellena.
+    expect(find.text('ana@correo.com'), findsOneWidget);
+    expect(find.text('no-deberia-usarse'), findsNothing);
+    expect(
+      await const FlutterSecureStorage().read(key: 'remembered_login_password'),
+      isNull,
+    );
 
-    // Verify that our counter has incremented.
-    expect(find.text('0'), findsNothing);
-    expect(find.text('1'), findsOneWidget);
+    await tester.tap(find.text('¿No tienes cuenta? Regístrate'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Crear cuenta'), findsOneWidget);
+    expect(find.text('Nombre completo'), findsOneWidget);
   });
 }

@@ -1,7 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../services/expense_service.dart';
+import '../utils/error_message.dart';
 import '../widgets/currency_input_formatter.dart';
+import '../widgets/text_controllers_scope.dart';
 
 class ExpenseScreen extends StatefulWidget {
   final int userId;
@@ -118,7 +120,7 @@ class _ExpenseScreenState extends State<ExpenseScreen> {
       _showMessage('Gasto guardado correctamente.');
     } catch (e) {
       if (!mounted) return;
-      _showMessage('No se pudo guardar el gasto: $e');
+      _showMessage('No se pudo guardar el gasto: ${friendlyError(e)}');
     } finally {
       if (mounted) {
         setState(() => _saving = false);
@@ -127,12 +129,6 @@ class _ExpenseScreenState extends State<ExpenseScreen> {
   }
 
   Future<void> _editExpense(Map<String, dynamic> expense) async {
-    final descriptionController = TextEditingController(
-      text: expense['description'] as String,
-    );
-    final amountController = TextEditingController(
-      text: formatCurrencyText('${expense['amount']}'),
-    );
     var category = _categories.contains(expense['category'])
         ? expense['category'] as String
         : _categories.first;
@@ -140,97 +136,106 @@ class _ExpenseScreenState extends State<ExpenseScreen> {
 
     final values = await showDialog<Map<String, Object>>(
       context: context,
-      builder: (dialogContext) => StatefulBuilder(
-        builder: (context, setDialogState) => AlertDialog(
-          title: const Text('Editar gasto'),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                DropdownButtonFormField<String>(
-                  initialValue: category,
-                  decoration: const InputDecoration(
-                    labelText: 'Categoría',
-                    border: OutlineInputBorder(),
-                  ),
-                  items: _categories
-                      .map(
-                        (item) =>
-                            DropdownMenuItem(value: item, child: Text(item)),
-                      )
-                      .toList(),
-                  onChanged: (value) {
-                    if (value != null) {
-                      setDialogState(() => category = value);
-                    }
-                  },
+      builder: (dialogContext) => TextControllersScope(
+        initialTexts: [
+          expense['description'] as String,
+          formatCurrencyText('${expense['amount']}'),
+        ],
+        builder: (context, controllers) {
+          final descriptionController = controllers[0];
+          final amountController = controllers[1];
+          return StatefulBuilder(
+            builder: (context, setDialogState) => AlertDialog(
+              title: const Text('Editar gasto'),
+              content: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    DropdownButtonFormField<String>(
+                      initialValue: category,
+                      decoration: const InputDecoration(
+                        labelText: 'Categoría',
+                        border: OutlineInputBorder(),
+                      ),
+                      items: _categories
+                          .map(
+                            (item) => DropdownMenuItem(
+                              value: item,
+                              child: Text(item),
+                            ),
+                          )
+                          .toList(),
+                      onChanged: (value) {
+                        if (value != null) {
+                          setDialogState(() => category = value);
+                        }
+                      },
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: descriptionController,
+                      decoration: const InputDecoration(
+                        labelText: 'Descripción',
+                        border: OutlineInputBorder(),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: amountController,
+                      keyboardType: const TextInputType.numberWithOptions(
+                        decimal: true,
+                      ),
+                      inputFormatters: const [CurrencyInputFormatter()],
+                      decoration: const InputDecoration(
+                        labelText: 'Valor del gasto',
+                        prefixText: '\$ ',
+                        border: OutlineInputBorder(),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    OutlinedButton.icon(
+                      onPressed: () async {
+                        final selected = await showDatePicker(
+                          context: dialogContext,
+                          initialDate: date,
+                          firstDate: DateTime(2020),
+                          lastDate: DateTime(2100),
+                          helpText: 'Selecciona la fecha del gasto',
+                        );
+                        if (selected != null) {
+                          setDialogState(() => date = selected);
+                        }
+                      },
+                      icon: const Icon(Icons.calendar_month),
+                      label: Text(
+                        'Fecha: ${date.day.toString().padLeft(2, '0')}/'
+                        '${date.month.toString().padLeft(2, '0')}/'
+                        '${date.year}',
+                      ),
+                    ),
+                  ],
                 ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: descriptionController,
-                  decoration: const InputDecoration(
-                    labelText: 'Descripción',
-                    border: OutlineInputBorder(),
-                  ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(dialogContext),
+                  child: const Text('Cancelar'),
                 ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: amountController,
-                  keyboardType: const TextInputType.numberWithOptions(
-                    decimal: true,
-                  ),
-                  inputFormatters: const [CurrencyInputFormatter()],
-                  decoration: const InputDecoration(
-                    labelText: 'Valor del gasto',
-                    prefixText: '\$ ',
-                    border: OutlineInputBorder(),
-                  ),
-                ),
-                const SizedBox(height: 12),
-                OutlinedButton.icon(
-                  onPressed: () async {
-                    final selected = await showDatePicker(
-                      context: dialogContext,
-                      initialDate: date,
-                      firstDate: DateTime(2020),
-                      lastDate: DateTime(2100),
-                      helpText: 'Selecciona la fecha del gasto',
-                    );
-                    if (selected != null) {
-                      setDialogState(() => date = selected);
-                    }
-                  },
-                  icon: const Icon(Icons.calendar_month),
-                  label: Text(
-                    'Fecha: ${date.day.toString().padLeft(2, '0')}/'
-                    '${date.month.toString().padLeft(2, '0')}/'
-                    '${date.year}',
-                  ),
+                FilledButton(
+                  onPressed: () => Navigator.pop(dialogContext, {
+                    'category': category,
+                    'description': descriptionController.text,
+                    'amount': amountController.text,
+                    'date': date,
+                  }),
+                  child: const Text('Guardar cambios'),
                 ),
               ],
             ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(dialogContext),
-              child: const Text('Cancelar'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(dialogContext, {
-                'category': category,
-                'description': descriptionController.text,
-                'amount': amountController.text,
-                'date': date,
-              }),
-              child: const Text('Guardar cambios'),
-            ),
-          ],
-        ),
+          );
+        },
       ),
     );
-
-    descriptionController.dispose();
-    amountController.dispose();
 
     if (values == null) return;
     final amount = parseCurrencyText(values['amount'] as String);
@@ -253,7 +258,7 @@ class _ExpenseScreenState extends State<ExpenseScreen> {
       _showMessage('Gasto actualizado correctamente.');
     } catch (e) {
       if (!mounted) return;
-      _showMessage('No se pudo actualizar el gasto: $e');
+      _showMessage('No se pudo actualizar el gasto: ${friendlyError(e)}');
     }
   }
 
@@ -288,7 +293,7 @@ class _ExpenseScreenState extends State<ExpenseScreen> {
       _showMessage('Gasto eliminado correctamente.');
     } catch (e) {
       if (!mounted) return;
-      _showMessage('No se pudo eliminar el gasto: $e');
+      _showMessage('No se pudo eliminar el gasto: ${friendlyError(e)}');
     }
   }
 

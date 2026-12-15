@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import '../services/auth_service.dart';
+import '../utils/error_message.dart';
 import 'dashboard_screen.dart';
 
 class AuthScreen extends StatefulWidget {
@@ -14,7 +15,9 @@ class AuthScreen extends StatefulWidget {
 class _AuthScreenState extends State<AuthScreen> {
   static const FlutterSecureStorage _credentialStorage = FlutterSecureStorage();
   static const String _savedEmailKey = 'remembered_login_email';
-  static const String _savedPasswordKey = 'remembered_login_password';
+  // Versiones anteriores guardaban la contraseña en texto plano con esta
+  // clave. Ya no se guarda; solo se borra si existe.
+  static const String _legacyPasswordKey = 'remembered_login_password';
 
   final AuthService _auth = AuthService();
 
@@ -51,20 +54,17 @@ class _AuthScreenState extends State<AuthScreen> {
   Future<void> _loadRememberedCredentials() async {
     try {
       final email = await _credentialStorage.read(key: _savedEmailKey);
-      final password = await _credentialStorage.read(key: _savedPasswordKey);
+      await _credentialStorage.delete(key: _legacyPasswordKey);
 
       if (!mounted) return;
 
       setState(() {
         if (email != null) _emailController.text = email;
-        if (password != null) _passwordController.text = password;
-        if (email != null && password != null) rememberCredentials = true;
       });
     } catch (e) {
       if (!mounted) return;
       setState(() {
-        _credentialStorageWarning =
-            'No se pudieron cargar las credenciales guardadas: $e';
+        _credentialStorageWarning = 'No se pudo cargar el correo guardado: $e';
       });
     } finally {
       if (mounted) setState(() => _credentialsLoading = false);
@@ -77,13 +77,8 @@ class _AuthScreenState extends State<AuthScreen> {
         key: _savedEmailKey,
         value: _emailController.text.trim(),
       );
-      await _credentialStorage.write(
-        key: _savedPasswordKey,
-        value: _passwordController.text,
-      );
     } else {
       await _credentialStorage.delete(key: _savedEmailKey);
-      await _credentialStorage.delete(key: _savedPasswordKey);
     }
   }
 
@@ -118,7 +113,7 @@ class _AuthScreenState extends State<AuthScreen> {
         await _saveCredentials();
       } catch (e) {
         storageWarning =
-            'Iniciaste sesión, pero no se pudieron guardar las credenciales: $e';
+            'Iniciaste sesión, pero no se pudo guardar el correo: $e';
       }
 
       if (!mounted) return;
@@ -155,7 +150,7 @@ class _AuthScreenState extends State<AuthScreen> {
       );
     } catch (e) {
       if (mounted) {
-        showMessage(e.toString().replaceFirst('Exception: ', ''));
+        showMessage(friendlyError(e));
       }
     } finally {
       if (mounted) {
@@ -305,7 +300,7 @@ class _AuthScreenState extends State<AuthScreen> {
                                       );
                                     },
                               title: const Text(
-                                'Recordar mis credenciales en este dispositivo',
+                                'Recordar mi correo en este dispositivo',
                               ),
                               dense: true,
                             ),

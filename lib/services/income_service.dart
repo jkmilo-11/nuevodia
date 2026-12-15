@@ -51,6 +51,23 @@ class IncomeService {
     }
 
     final db = await _helper.database;
+
+    // Evita chocar con la restricción UNIQUE(user_id, month) y mostrar
+    // un error técnico de SQLite al usuario.
+    final duplicate = await db.query(
+      'monthly_income',
+      columns: ['id'],
+      where: 'user_id = ? AND month = ? AND id != ?',
+      whereArgs: [userId, month, incomeId],
+      limit: 1,
+    );
+    if (duplicate.isNotEmpty) {
+      throw Exception(
+        'Ya tienes un ingreso registrado para $month. '
+        'Edita ese registro en lugar de este.',
+      );
+    }
+
     final updated = await db.update(
       'monthly_income',
       {

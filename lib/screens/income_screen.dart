@@ -1,7 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../services/income_service.dart';
+import '../utils/error_message.dart';
 import '../widgets/currency_input_formatter.dart';
+import '../widgets/text_controllers_scope.dart';
 
 class IncomeScreen extends StatefulWidget {
   final int userId;
@@ -90,7 +92,7 @@ class _IncomeScreenState extends State<IncomeScreen> {
       _showMessage('Ingreso guardado correctamente.');
     } catch (e) {
       if (!mounted) return;
-      _showMessage(e.toString().replaceFirst('Invalid argument(s): ', ''));
+      _showMessage(friendlyError(e));
     } finally {
       if (mounted) {
         setState(() => _saving = false);
@@ -99,78 +101,76 @@ class _IncomeScreenState extends State<IncomeScreen> {
   }
 
   Future<void> _editIncome(Map<String, dynamic> income) async {
-    final monthController = TextEditingController(
-      text: income['month'] as String,
-    );
-    final grossController = TextEditingController(
-      text: formatCurrencyText('${income['gross_income']}'),
-    );
-    final deductionsController = TextEditingController(
-      text: formatCurrencyText('${income['deductions']}'),
-    );
-
     final values = await showDialog<List<String>>(
       context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('Editar ingreso'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(
-              controller: monthController,
-              decoration: const InputDecoration(
-                labelText: 'Mes (AAAA-MM)',
-                border: OutlineInputBorder(),
-              ),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: grossController,
-              keyboardType: const TextInputType.numberWithOptions(
-                decimal: true,
-              ),
-              inputFormatters: const [CurrencyInputFormatter()],
-              decoration: const InputDecoration(
-                labelText: 'Ingreso bruto',
-                prefixText: '\$ ',
-                border: OutlineInputBorder(),
-              ),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: deductionsController,
-              keyboardType: const TextInputType.numberWithOptions(
-                decimal: true,
-              ),
-              inputFormatters: const [CurrencyInputFormatter()],
-              decoration: const InputDecoration(
-                labelText: 'Deducciones',
-                prefixText: '\$ ',
-                border: OutlineInputBorder(),
-              ),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext),
-            child: const Text('Cancelar'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(dialogContext, [
-              monthController.text,
-              grossController.text,
-              deductionsController.text,
-            ]),
-            child: const Text('Guardar cambios'),
-          ),
+      builder: (dialogContext) => TextControllersScope(
+        initialTexts: [
+          income['month'] as String,
+          formatCurrencyText('${income['gross_income']}'),
+          formatCurrencyText('${income['deductions']}'),
         ],
+        builder: (context, controllers) {
+          final monthController = controllers[0];
+          final grossController = controllers[1];
+          final deductionsController = controllers[2];
+          return AlertDialog(
+            title: const Text('Editar ingreso'),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(
+                  controller: monthController,
+                  decoration: const InputDecoration(
+                    labelText: 'Mes (AAAA-MM)',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: grossController,
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
+                  ),
+                  inputFormatters: const [CurrencyInputFormatter()],
+                  decoration: const InputDecoration(
+                    labelText: 'Ingreso bruto',
+                    prefixText: '\$ ',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: deductionsController,
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
+                  ),
+                  inputFormatters: const [CurrencyInputFormatter()],
+                  decoration: const InputDecoration(
+                    labelText: 'Deducciones',
+                    prefixText: '\$ ',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+              ],
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext),
+                child: const Text('Cancelar'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(dialogContext, [
+                  monthController.text,
+                  grossController.text,
+                  deductionsController.text,
+                ]),
+                child: const Text('Guardar cambios'),
+              ),
+            ],
+          );
+        },
       ),
     );
-
-    monthController.dispose();
-    grossController.dispose();
-    deductionsController.dispose();
 
     if (values == null) return;
 
@@ -198,7 +198,7 @@ class _IncomeScreenState extends State<IncomeScreen> {
       _showMessage('Ingreso actualizado correctamente.');
     } catch (e) {
       if (!mounted) return;
-      _showMessage(e.toString().replaceFirst('Invalid argument(s): ', ''));
+      _showMessage(friendlyError(e));
     } finally {
       if (mounted) setState(() => _saving = false);
     }
@@ -235,7 +235,7 @@ class _IncomeScreenState extends State<IncomeScreen> {
       _showMessage('Ingreso eliminado correctamente.');
     } catch (e) {
       if (!mounted) return;
-      _showMessage('No se pudo eliminar el ingreso: $e');
+      _showMessage('No se pudo eliminar el ingreso: ${friendlyError(e)}');
     }
   }
 
