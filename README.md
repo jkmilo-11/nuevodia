@@ -4,6 +4,8 @@
 
 Los datos se guardan en una base de datos **SQLite local**, así que la app funciona sin servidor ni conexión a internet. En la web quedan dentro del navegador: si se borran los datos del navegador se pierden, por eso la app permite exportar un respaldo en CSV.
 
+**Pruébala en línea:** [jkmilo-11.github.io/nuevodia](https://jkmilo-11.github.io/nuevodia/) (se publica sola desde `main` con GitHub Actions).
+
 <p align="center">
   <img src="docs/screenshots/login.png" width="200" alt="Pantalla de inicio de sesión">
   <img src="docs/screenshots/panel.png" width="200" alt="Inicio con el resumen del mes">
