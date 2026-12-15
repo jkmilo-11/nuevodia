@@ -1,7 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../services/savings_goal_service.dart';
+import '../utils/error_message.dart';
 import '../widgets/currency_input_formatter.dart';
+import '../widgets/text_controllers_scope.dart';
 
 class SavingsScreen extends StatefulWidget {
   final int userId;
@@ -109,7 +111,8 @@ class _SavingsScreenState extends State<SavingsScreen> {
       if (!mounted) return;
       _showMessage('¡Meta creada correctamente!');
     } catch (e) {
-      _showMessage('No se pudo crear la meta: $e');
+      if (!mounted) return;
+      _showMessage('No se pudo crear la meta: ${friendlyError(e)}');
     } finally {
       if (mounted) {
         setState(() => _saving = false);
@@ -118,86 +121,87 @@ class _SavingsScreenState extends State<SavingsScreen> {
   }
 
   Future<void> _editGoal(Map<String, dynamic> goal) async {
-    final titleController = TextEditingController(
-      text: goal['title'] as String,
-    );
-    final amountController = TextEditingController(
-      text: formatCurrencyText('${goal['target_amount']}'),
-    );
     var targetDate = DateTime.parse(goal['target_date'] as String);
 
     final values = await showDialog<Map<String, Object>>(
       context: context,
-      builder: (dialogContext) => StatefulBuilder(
-        builder: (context, setDialogState) => AlertDialog(
-          title: const Text('Editar meta de ahorro'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                controller: titleController,
-                decoration: const InputDecoration(
-                  labelText: 'Nombre de la meta',
-                  border: OutlineInputBorder(),
-                ),
+      builder: (dialogContext) => TextControllersScope(
+        initialTexts: [
+          goal['title'] as String,
+          formatCurrencyText('${goal['target_amount']}'),
+        ],
+        builder: (context, controllers) {
+          final titleController = controllers[0];
+          final amountController = controllers[1];
+          return StatefulBuilder(
+            builder: (context, setDialogState) => AlertDialog(
+              title: const Text('Editar meta de ahorro'),
+              content: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  TextField(
+                    controller: titleController,
+                    decoration: const InputDecoration(
+                      labelText: 'Nombre de la meta',
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: amountController,
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
+                    ),
+                    inputFormatters: const [CurrencyInputFormatter()],
+                    decoration: const InputDecoration(
+                      labelText: 'Cantidad objetivo',
+                      prefixText: '\$ ',
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  OutlinedButton.icon(
+                    onPressed: () async {
+                      final selectedDate = await showDatePicker(
+                        context: dialogContext,
+                        initialDate: targetDate,
+                        firstDate: DateTime(2000),
+                        lastDate: DateTime(2100),
+                        helpText: 'Selecciona la fecha límite',
+                      );
+                      if (selectedDate != null) {
+                        setDialogState(() => targetDate = selectedDate);
+                      }
+                    },
+                    icon: const Icon(Icons.calendar_month),
+                    label: Text(
+                      'Fecha límite: '
+                      '${targetDate.day.toString().padLeft(2, '0')}/'
+                      '${targetDate.month.toString().padLeft(2, '0')}/'
+                      '${targetDate.year}',
+                    ),
+                  ),
+                ],
               ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: amountController,
-                keyboardType: const TextInputType.numberWithOptions(
-                  decimal: true,
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(dialogContext),
+                  child: const Text('Cancelar'),
                 ),
-                inputFormatters: const [CurrencyInputFormatter()],
-                decoration: const InputDecoration(
-                  labelText: 'Cantidad objetivo',
-                  prefixText: '\$ ',
-                  border: OutlineInputBorder(),
+                FilledButton(
+                  onPressed: () => Navigator.pop(dialogContext, {
+                    'title': titleController.text,
+                    'amount': amountController.text,
+                    'targetDate': targetDate,
+                  }),
+                  child: const Text('Guardar cambios'),
                 ),
-              ),
-              const SizedBox(height: 12),
-              OutlinedButton.icon(
-                onPressed: () async {
-                  final selectedDate = await showDatePicker(
-                    context: dialogContext,
-                    initialDate: targetDate,
-                    firstDate: DateTime(2000),
-                    lastDate: DateTime(2100),
-                    helpText: 'Selecciona la fecha límite',
-                  );
-                  if (selectedDate != null) {
-                    setDialogState(() => targetDate = selectedDate);
-                  }
-                },
-                icon: const Icon(Icons.calendar_month),
-                label: Text(
-                  'Fecha límite: '
-                  '${targetDate.day.toString().padLeft(2, '0')}/'
-                  '${targetDate.month.toString().padLeft(2, '0')}/'
-                  '${targetDate.year}',
-                ),
-              ),
-            ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(dialogContext),
-              child: const Text('Cancelar'),
+              ],
             ),
-            FilledButton(
-              onPressed: () => Navigator.pop(dialogContext, {
-                'title': titleController.text,
-                'amount': amountController.text,
-                'targetDate': targetDate,
-              }),
-              child: const Text('Guardar cambios'),
-            ),
-          ],
-        ),
+          );
+        },
       ),
     );
-
-    titleController.dispose();
-    amountController.dispose();
 
     if (values == null) return;
     final amount = parseCurrencyText(values['amount'] as String);
@@ -228,7 +232,7 @@ class _SavingsScreenState extends State<SavingsScreen> {
       );
     } catch (e) {
       if (!mounted) return;
-      _showMessage(e.toString().replaceFirst('Invalid argument(s): ', ''));
+      _showMessage(friendlyError(e));
     }
   }
 
@@ -263,45 +267,47 @@ class _SavingsScreenState extends State<SavingsScreen> {
       _showMessage('Meta eliminada correctamente.');
     } catch (e) {
       if (!mounted) return;
-      _showMessage('No se pudo eliminar la meta: $e');
+      _showMessage('No se pudo eliminar la meta: ${friendlyError(e)}');
     }
   }
 
   Future<void> _addSavings(Map<String, dynamic> goal) async {
-    final controller = TextEditingController();
-
     final enteredAmount = await showDialog<String>(
       context: context,
-      builder: (dialogContext) {
-        return AlertDialog(
-          title: Text('Aportar a ${goal['title']}'),
-          content: TextField(
-            controller: controller,
-            keyboardType: const TextInputType.numberWithOptions(decimal: true),
-            inputFormatters: const [CurrencyInputFormatter()],
-            decoration: const InputDecoration(
-              labelText: 'Cantidad que deseas ahorrar',
-              prefixText: '\$ ',
-              border: OutlineInputBorder(),
+      builder: (dialogContext) => TextControllersScope(
+        initialTexts: const [''],
+        builder: (context, controllers) {
+          final controller = controllers.single;
+          return AlertDialog(
+            title: Text('Aportar a ${goal['title']}'),
+            content: TextField(
+              controller: controller,
+              keyboardType: const TextInputType.numberWithOptions(
+                decimal: true,
+              ),
+              inputFormatters: const [CurrencyInputFormatter()],
+              decoration: const InputDecoration(
+                labelText: 'Cantidad que deseas ahorrar',
+                prefixText: '\$ ',
+                border: OutlineInputBorder(),
+              ),
             ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(dialogContext),
-              child: const Text('Cancelar'),
-            ),
-            FilledButton(
-              onPressed: () {
-                Navigator.pop(dialogContext, controller.text);
-              },
-              child: const Text('Registrar aporte'),
-            ),
-          ],
-        );
-      },
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext),
+                child: const Text('Cancelar'),
+              ),
+              FilledButton(
+                onPressed: () {
+                  Navigator.pop(dialogContext, controller.text);
+                },
+                child: const Text('Registrar aporte'),
+              ),
+            ],
+          );
+        },
+      ),
     );
-
-    controller.dispose();
 
     if (enteredAmount == null) return;
 
@@ -332,7 +338,8 @@ class _SavingsScreenState extends State<SavingsScreen> {
             : '¡Aporte registrado correctamente!',
       );
     } catch (e) {
-      _showMessage(e.toString().replaceFirst('Exception: ', ''));
+      if (!mounted) return;
+      _showMessage(friendlyError(e));
     }
   }
 

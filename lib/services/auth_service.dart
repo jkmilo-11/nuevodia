@@ -16,9 +16,59 @@ class AuthService {
     return base64Encode(bytes);
   }
 
-  String _hashPassword(String password, String salt) {
+  /// Iteraciones de PBKDF2. Es un equilibrio entre seguridad y el tiempo
+  /// que tarda el inicio de sesión en web (unos 0,5–1 s con este valor).
+  static const int _pbkdf2Iterations = 60000;
+  static const String _pbkdf2Prefix = 'pbkdf2-sha256';
+
+  /// Hash con PBKDF2-HMAC-SHA256. Se guarda como
+  /// `pbkdf2-sha256$<iteraciones>$<hash hex>`.
+  String _hashPassword(
+    String password,
+    String salt, {
+    int iterations = _pbkdf2Iterations,
+  }) {
+    final hmac = Hmac(sha256, utf8.encode(password));
+    // PBKDF2 con un único bloque de 32 bytes (longitud del SHA-256).
+    var u = hmac.convert([...utf8.encode(salt), 0, 0, 0, 1]).bytes;
+    final result = List<int>.from(u);
+    for (var i = 1; i < iterations; i++) {
+      u = hmac.convert(u).bytes;
+      for (var j = 0; j < result.length; j++) {
+        result[j] ^= u[j];
+      }
+    }
+    final hex = result.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
+    return '$_pbkdf2Prefix\$$iterations\$$hex';
+  }
+
+  /// Formato antiguo (un solo SHA-256). Solo se usa para validar cuentas
+  /// creadas antes del cambio y migrarlas al nuevo formato.
+  String _legacyHashPassword(String password, String salt) {
     final bytes = utf8.encode('$salt:$password');
     return sha256.convert(bytes).toString();
+  }
+
+  bool _verifyPassword(String password, String salt, String storedHash) {
+    if (storedHash.startsWith('$_pbkdf2Prefix\$')) {
+      final parts = storedHash.split('\$');
+      final iterations = parts.length == 3 ? int.tryParse(parts[1]) : null;
+      if (iterations == null || iterations <= 0) return false;
+      return _constantTimeEquals(
+        _hashPassword(password, salt, iterations: iterations),
+        storedHash,
+      );
+    }
+    return _constantTimeEquals(_legacyHashPassword(password, salt), storedHash);
+  }
+
+  bool _constantTimeEquals(String a, String b) {
+    if (a.length != b.length) return false;
+    var diff = 0;
+    for (var i = 0; i < a.length; i++) {
+      diff |= a.codeUnitAt(i) ^ b.codeUnitAt(i);
+    }
+    return diff == 0;
   }
 
   Future<int> register({
@@ -39,7 +89,7 @@ class AuthService {
     }
 
     if (password.length < 8) {
-      throw Exception('La contraseña debe tener 8 caracteres.');
+      throw Exception('La contraseña debe tener al menos 8 caracteres.');
     }
 
     final existing = await db.query(
@@ -83,10 +133,20 @@ class AuthService {
     final salt = user['salt'] as String;
     final storedHash = user['password_hash'] as String;
 
-    final enteredHash = _hashPassword(password, salt);
+    if (!_verifyPassword(password, salt, storedHash)) return null;
 
-    if (storedHash != enteredHash) return null;
+    // Migrar contraseñas guardadas con el formato antiguo.
+    if (!storedHash.startsWith('$_pbkdf2Prefix\$')) {
+      final newSalt = _generateSalt();
+      await db.update(
+        'users',
+        {'password_hash': _hashPassword(password, newSalt), 'salt': newSalt},
+        where: 'id = ?',
+        whereArgs: [user['id']],
+      );
+    }
 
-    return user;
+    // No se devuelve el hash ni la sal al resto de la app.
+    return {'id': user['id'], 'name': user['name'], 'email': user['email']};
   }
 }

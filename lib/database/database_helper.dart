@@ -1,17 +1,38 @@
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:sqflite/sqflite.dart';
 
 class DatabaseHelper {
   static final DatabaseHelper instance = DatabaseHelper._init();
 
-  static Database? _database;
+  static Future<Database>? _database;
+
+  /// Ruta de la base de datos. Las pruebas la cambian por una en memoria.
+  @visibleForTesting
+  static String databasePath = 'nuevodia.db';
 
   DatabaseHelper._init();
 
-  Future<Database> get database async {
-    if (_database != null) return _database!;
+  /// Cierra la conexión actual (usado por las pruebas).
+  @visibleForTesting
+  static Future<void> reset() async {
+    final db = _database;
+    _database = null;
+    await (await db)?.close();
+  }
 
-    _database = await openDatabase(
-      'nuevodia.db',
+  /// Se guarda el Future (no la base ya abierta) para que varias consultas
+  /// simultáneas al iniciar la app compartan una sola conexión.
+  /// Si la apertura falla se descarta para reintentar en la próxima llamada.
+  Future<Database> get database {
+    return _database ??= _open().catchError((Object error) {
+      _database = null;
+      throw error;
+    });
+  }
+
+  Future<Database> _open() {
+    return openDatabase(
+      databasePath,
       version: 1,
       onConfigure: (db) async {
         await db.execute('PRAGMA foreign_keys = ON');
@@ -68,7 +89,5 @@ class DatabaseHelper {
         ''');
       },
     );
-
-    return _database!;
   }
 }

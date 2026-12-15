@@ -105,15 +105,32 @@ class _SadSunGoodbyeDialogState extends State<_SadSunGoodbyeDialog>
   }
 }
 
-class DashboardScreen extends StatelessWidget {
+class DashboardScreen extends StatefulWidget {
   final Map<String, dynamic> user;
 
   const DashboardScreen({super.key, required this.user});
 
   @override
+  State<DashboardScreen> createState() => _DashboardScreenState();
+}
+
+class _DashboardScreenState extends State<DashboardScreen> {
+  // Cambia cada vez que se vuelve de una herramienta para que los gráficos
+  // se recarguen con los datos nuevos.
+  int _chartsVersion = 0;
+
+  Future<void> _openTool(Widget screen) async {
+    await Navigator.push(
+      context,
+      MaterialPageRoute(builder: (context) => screen),
+    );
+    if (mounted) setState(() => _chartsVersion++);
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final name = user['name'] as String;
-    final userId = user['id'] as int;
+    final name = widget.user['name'] as String;
+    final userId = widget.user['id'] as int;
 
     return Scaffold(
       appBar: AppBar(
@@ -184,7 +201,7 @@ class DashboardScreen extends StatelessWidget {
             const SizedBox(height: 30),
 
             // GRÁFICOS FINANCIEROS
-            FinancialCharts(userId: userId),
+            FinancialCharts(key: ValueKey(_chartsVersion), userId: userId),
 
             const SizedBox(height: 30),
 
@@ -201,14 +218,7 @@ class DashboardScreen extends StatelessWidget {
               icon: Icons.account_balance_wallet,
               title: 'Mis ingresos',
               description: 'Registra y administra tus ingresos.',
-              onTap: () {
-                Navigator.push(
-                  context,
-                  MaterialPageRoute(
-                    builder: (context) => IncomeScreen(userId: userId),
-                  ),
-                );
-              },
+              onTap: () => _openTool(IncomeScreen(userId: userId)),
             ),
 
             // GASTOS
@@ -216,14 +226,7 @@ class DashboardScreen extends StatelessWidget {
               icon: Icons.receipt_long,
               title: 'Mis gastos',
               description: 'Controla tus gastos mensuales.',
-              onTap: () {
-                Navigator.push(
-                  context,
-                  MaterialPageRoute(
-                    builder: (context) => ExpenseScreen(userId: userId),
-                  ),
-                );
-              },
+              onTap: () => _openTool(ExpenseScreen(userId: userId)),
             ),
 
             // METAS DE AHORRO
@@ -231,14 +234,7 @@ class DashboardScreen extends StatelessWidget {
               icon: Icons.savings,
               title: 'Metas de ahorro',
               description: 'Define objetivos y fechas.',
-              onTap: () {
-                Navigator.push(
-                  context,
-                  MaterialPageRoute(
-                    builder: (context) => SavingsScreen(userId: userId),
-                  ),
-                );
-              },
+              onTap: () => _openTool(SavingsScreen(userId: userId)),
             ),
 
             // ASESOR FINANCIERO
@@ -246,14 +242,7 @@ class DashboardScreen extends StatelessWidget {
               icon: Icons.lightbulb_outline,
               title: 'Asesor financiero',
               description: 'Recibe recomendaciones económicas.',
-              onTap: () {
-                Navigator.push(
-                  context,
-                  MaterialPageRoute(
-                    builder: (context) => AdvisorScreen(userId: userId),
-                  ),
-                );
-              },
+              onTap: () => _openTool(AdvisorScreen(userId: userId)),
             ),
 
             // PRESUPUESTO INTELIGENTE
@@ -261,14 +250,7 @@ class DashboardScreen extends StatelessWidget {
               icon: Icons.pie_chart_outline,
               title: 'Presupuesto inteligente',
               description: 'Organiza y distribuye tus ingresos.',
-              onTap: () {
-                Navigator.push(
-                  context,
-                  MaterialPageRoute(
-                    builder: (context) => BudgetScreen(userId: userId),
-                  ),
-                );
-              },
+              onTap: () => _openTool(BudgetScreen(userId: userId)),
             ),
           ],
         ),
