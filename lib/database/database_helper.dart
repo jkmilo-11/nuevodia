@@ -8,7 +8,7 @@ class DatabaseHelper {
 
   /// Versión actual del esquema. Cada cambio de tablas suma 1 y agrega su
   /// paso en [_migrations].
-  static const int schemaVersion = 2;
+  static const int schemaVersion = 3;
 
   /// Ruta de la base de datos. Las pruebas la cambian por una en memoria.
   @visibleForTesting
@@ -63,7 +63,45 @@ class DatabaseHelper {
   /// Pasos de migración: la clave es la versión a la que se llega.
   static final Map<int, Future<void> Function(Database)> _migrations = {
     2: _migrateToVersion2,
+    3: _migrateToVersion3,
   };
+
+  /// Versión 3: historial de aportes y retiros de las metas de ahorro, e
+  /// índices para que las consultas por usuario y fecha no recorran toda
+  /// la tabla. El dinero ya ahorrado en cada meta pasa a ser un primer
+  /// aporte con la fecha de creación de la meta.
+  static Future<void> _migrateToVersion3(Database db) async {
+    await db.execute('''
+      CREATE TABLE savings_contributions (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        user_id INTEGER NOT NULL,
+        goal_id INTEGER NOT NULL,
+        amount REAL NOT NULL,
+        date TEXT NOT NULL,
+        FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE,
+        FOREIGN KEY(goal_id) REFERENCES savings_goals(id) ON DELETE CASCADE
+      )
+    ''');
+    await db.execute('''
+      INSERT INTO savings_contributions (user_id, goal_id, amount, date)
+      SELECT user_id, id, saved_amount, substr(created_at, 1, 10)
+      FROM savings_goals
+      WHERE saved_amount > 0
+    ''');
+    await db.execute(
+      'CREATE INDEX idx_contributions_goal '
+      'ON savings_contributions(goal_id, date)',
+    );
+    await db.execute(
+      'CREATE INDEX idx_contributions_user_date '
+      'ON savings_contributions(user_id, date)',
+    );
+    await db.execute(
+      'CREATE INDEX idx_movements_user_type_date '
+      'ON movements(user_id, type, date)',
+    );
+    await db.execute('CREATE INDEX idx_goals_user ON savings_goals(user_id)');
+  }
 
   /// Versión 2: se permiten varios ingresos en el mismo mes (antes un
   /// segundo ingreso reemplazaba al primero sin avisar) y cada ingreso

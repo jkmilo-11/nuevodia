@@ -58,24 +58,35 @@ class DataExportService {
       whereArgs: [userId],
       orderBy: 'id',
     );
-    return [
-      for (final goal in goals) ...[
-        [
-          'Meta de ahorro (objetivo)',
-          goal['target_date'] as String,
-          goal['title'] as String,
+    final contributions = await db.query(
+      'savings_contributions',
+      where: 'user_id = ?',
+      whereArgs: [userId],
+      orderBy: 'date, id',
+    );
+    final rows = <List<String>>[];
+    for (final goal in goals) {
+      final title = goal['title'] as String;
+      rows.add([
+        'Meta de ahorro (objetivo)',
+        (goal['target_date'] as String).split('T').first,
+        title,
+        '',
+        _number(goal['target_amount']),
+      ]);
+      for (final movement in contributions) {
+        if (movement['goal_id'] != goal['id']) continue;
+        final amount = (movement['amount'] as num).toDouble();
+        rows.add([
+          amount < 0 ? 'Retiro de meta' : 'Aporte a meta',
+          (movement['date'] as String).split('T').first,
+          title,
           '',
-          _number(goal['target_amount']),
-        ],
-        [
-          'Meta de ahorro (ahorrado)',
-          (goal['created_at'] as String).split('T').first,
-          goal['title'] as String,
-          '',
-          _number(goal['saved_amount']),
-        ],
-      ],
-    ];
+          _number(amount),
+        ]);
+      }
+    }
+    return rows;
   }
 
   static String _number(Object? value) {

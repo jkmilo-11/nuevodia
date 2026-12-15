@@ -1,4 +1,5 @@
 import '../database/database_helper.dart';
+import '../models/income.dart';
 
 class IncomeService {
   final DatabaseHelper _helper = DatabaseHelper.instance;
@@ -82,15 +83,18 @@ class IncomeService {
     }
   }
 
-  Future<List<Map<String, dynamic>>> getIncomes(int userId) async {
+  /// Ingresos del usuario, del mes más reciente al más antiguo. Con
+  /// [month] se limita a ese mes.
+  Future<List<Income>> getIncomes(int userId, {String? month}) async {
     final db = await _helper.database;
 
-    return db.query(
+    final rows = await db.query(
       'monthly_income',
-      where: 'user_id = ?',
-      whereArgs: [userId],
+      where: month == null ? 'user_id = ?' : 'user_id = ? AND month = ?',
+      whereArgs: [userId, ?month],
       orderBy: 'month DESC, id DESC',
     );
+    return rows.map(Income.fromMap).toList();
   }
 
   /// Ingreso neto total registrado en un mes (suma de todos sus ingresos).

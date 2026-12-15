@@ -1,114 +1,73 @@
 import 'package:flutter/services.dart';
 
-class _CurrencyParts {
-  const _CurrencyParts({
-    required this.integerDigits,
-    required this.fractionDigits,
-    required this.decimalSeparatorIndex,
-  });
+/// Separadores colombianos: punto para miles y coma para decimales.
+const String _thousands = '.';
+const String _decimal = ',';
 
-  final String integerDigits;
-  final String fractionDigits;
-  final int decimalSeparatorIndex;
-
-  bool get hasDecimal => decimalSeparatorIndex >= 0;
-}
-
-_CurrencyParts _currencyParts(String value) {
-  final sanitized = value.replaceAll(RegExp(r'[^0-9,.]'), '');
-  final commaIndex = sanitized.lastIndexOf(',');
-  final periodIndex = sanitized.lastIndexOf('.');
-  var decimalIndex = -1;
-
-  if (commaIndex >= 0 && periodIndex >= 0) {
-    decimalIndex = commaIndex > periodIndex ? commaIndex : periodIndex;
-  } else if (commaIndex >= 0) {
-    final isThousandsSeparator = RegExp(r'^\d{1,3}(,\d{3})+$')
-        .hasMatch(sanitized);
-    if (!isThousandsSeparator) {
-      decimalIndex = commaIndex;
-    }
-  } else if (periodIndex >= 0) {
-    decimalIndex = periodIndex;
-  }
-
-  final integerPart = decimalIndex < 0
-      ? sanitized
-      : sanitized.substring(0, decimalIndex);
-  final fractionPart = decimalIndex < 0
-      ? ''
-      : sanitized.substring(decimalIndex + 1);
-  return _CurrencyParts(
-    integerDigits: integerPart.replaceAll(RegExp(r'[^0-9]'), ''),
-    fractionDigits: fractionPart.replaceAll(RegExp(r'[^0-9]'), ''),
-    decimalSeparatorIndex: decimalIndex,
-  );
-}
-
-List<int> _groupingCommaOffsets(String value) {
-  final sanitized = value.replaceAll(RegExp(r'[^0-9,.]'), '');
-  final commaIndices = <int>[];
-  for (var index = 0; index < sanitized.length; index++) {
-    if (sanitized[index] == ',') commaIndices.add(index);
-  }
-  if (commaIndices.isEmpty) return const [];
-
-  final lastComma = commaIndices.last;
-  final lastPeriod = sanitized.lastIndexOf('.');
-  final lastCommaIsDecimal =
-      lastComma > lastPeriod &&
-      !RegExp(r'^\d{1,3}(,\d{3})+$').hasMatch(sanitized);
-
-  final groupingIndices = lastCommaIsDecimal
-      ? commaIndices.take(commaIndices.length - 1)
-      : commaIndices;
-  return groupingIndices
-      .map(
-        (index) => sanitized
-            .substring(0, index)
-            .replaceAll(RegExp(r'[^0-9]'), '')
-            .length,
-      )
-      .toList();
-}
-
-String _removeExistingGroupingCommas(String oldValue, String newValue) {
-  final offsets = _groupingCommaOffsets(oldValue);
-  if (offsets.isEmpty) return newValue;
-
-  final result = StringBuffer();
-  var digitCount = 0;
-  for (final character in newValue.split('')) {
-    if (character == ',' && offsets.contains(digitCount)) continue;
-    result.write(character);
-    if (RegExp(r'[0-9]').hasMatch(character)) digitCount++;
-  }
-  return result.toString();
-}
-
+/// Da formato a un texto de monto mientras se escribe: `4500000` se ve
+/// como `4.500.000` y `1234,5` como `1.234,5`.
+///
+/// Los puntos siempre se tratan como separador de miles. Si el usuario
+/// escribe un punto al final (como en el teclado numérico del computador),
+/// se convierte en coma decimal.
 String formatCurrencyText(String value) {
-  final parts = _currencyParts(value);
-  if (parts.integerDigits.isEmpty && !parts.hasDecimal) return '';
-  final integerDigits = parts.integerDigits;
-
-  final groupedInteger = integerDigits.replaceAllMapped(
-    RegExp(r'\B(?=(\d{3})+(?!\d))'),
-    (_) => ',',
-  );
-
-  return !parts.hasDecimal
-      ? groupedInteger
-      : '$groupedInteger.${parts.fractionDigits}';
+  final normalized = _normalize(value);
+  if (normalized.isEmpty) return '';
+  final commaIndex = normalized.indexOf(_decimal);
+  final integerDigits = commaIndex < 0
+      ? normalized
+      : normalized.substring(0, commaIndex);
+  final grouped = _group(_trimLeadingZeros(integerDigits));
+  if (commaIndex < 0) return grouped;
+  final fraction = normalized.substring(commaIndex + 1);
+  return '${grouped.isEmpty ? '0' : grouped}$_decimal$fraction';
 }
 
+/// Convierte el texto de un campo de monto en número. Devuelve `null`
+/// si está vacío o no es un número.
 double? parseCurrencyText(String value) {
-  final parts = _currencyParts(value);
-  if (parts.integerDigits.isEmpty && !parts.hasDecimal) return null;
-  final normalized = parts.hasDecimal
-      ? '${parts.integerDigits}.${parts.fractionDigits}'
-      : parts.integerDigits;
-  return double.tryParse(normalized);
+  final normalized = _normalize(value);
+  if (normalized.isEmpty || normalized == _decimal) return null;
+  return double.tryParse(normalized.replaceAll(_decimal, '.'));
 }
+
+/// Texto inicial de un campo de monto a partir de un número guardado.
+String formatAmountForInput(num value) {
+  final cents = (value * 100).round();
+  final whole = (cents ~/ 100).toString();
+  final fraction = (cents % 100).toString().padLeft(2, '0');
+  final text = cents % 100 == 0 ? whole : '$whole$_decimal$fraction';
+  return formatCurrencyText(text);
+}
+
+/// Deja solo dígitos y una coma decimal (máximo 2 decimales).
+String _normalize(String value) {
+  final buffer = StringBuffer();
+  var seenDecimal = false;
+  var fractionDigits = 0;
+  for (final char in value.split('')) {
+    if (char == _decimal) {
+      if (seenDecimal) continue;
+      seenDecimal = true;
+      buffer.write(char);
+    } else if (RegExp(r'\d').hasMatch(char)) {
+      if (seenDecimal) {
+        if (fractionDigits == 2) continue;
+        fractionDigits++;
+      }
+      buffer.write(char);
+    }
+  }
+  return buffer.toString();
+}
+
+String _trimLeadingZeros(String digits) {
+  final trimmed = digits.replaceFirst(RegExp(r'^0+(?=\d)'), '');
+  return trimmed;
+}
+
+String _group(String digits) =>
+    digits.replaceAllMapped(RegExp(r'\B(?=(\d{3})+(?!\d))'), (_) => _thousands);
 
 class CurrencyInputFormatter extends TextInputFormatter {
   const CurrencyInputFormatter();
@@ -118,50 +77,35 @@ class CurrencyInputFormatter extends TextInputFormatter {
     TextEditingValue oldValue,
     TextEditingValue newValue,
   ) {
-    final sourceText = _removeExistingGroupingCommas(
-      oldValue.text,
-      newValue.text,
-    );
-    final formatted = formatCurrencyText(sourceText);
-    final cursorOffset = newValue.selection.extentOffset.clamp(
-      0,
-      newValue.text.length,
-    );
-    final source = sourceText.replaceAll(RegExp(r'[^0-9,.]'), '');
-    final sourceBeforeCursor = _removeExistingGroupingCommas(
-      oldValue.text,
-      newValue.text.substring(0, cursorOffset),
-    ).replaceAll(RegExp(r'[^0-9,.]'), '');
-    final parts = _currencyParts(source);
-    final decimalBeforeCursor =
-        parts.hasDecimal &&
-        sourceBeforeCursor.length > parts.decimalSeparatorIndex;
-    final integerDigitsBeforeCursor =
-        (decimalBeforeCursor
-                ? sourceBeforeCursor.substring(0, parts.decimalSeparatorIndex)
-                : sourceBeforeCursor)
-            .replaceAll(RegExp(r'[^0-9]'), '')
-            .length;
+    var text = newValue.text;
+    var cursor = newValue.selection.isValid
+        ? newValue.selection.extentOffset.clamp(0, text.length)
+        : text.length;
 
-    final formattedInteger = formatted.split('.').first;
-    var cursor = 0;
-    var digitsSeen = 0;
-    while (cursor < formattedInteger.length &&
-        digitsSeen < integerDigitsBeforeCursor) {
-      if (RegExp(r'[0-9]').hasMatch(formattedInteger[cursor])) {
-        digitsSeen++;
-      }
-      cursor++;
+    // Un punto recién escrito al final se toma como coma decimal.
+    final typedTrailingPoint =
+        text.endsWith(_thousands) &&
+        text.length == oldValue.text.length + 1 &&
+        text.startsWith(oldValue.text) &&
+        !oldValue.text.contains(_decimal);
+    if (typedTrailingPoint) {
+      text = '${text.substring(0, text.length - 1)}$_decimal';
     }
 
-    if (decimalBeforeCursor) {
-      final formattedDecimalIndex = formatted.indexOf('.');
-      final fractionDigitsBeforeCursor = sourceBeforeCursor
-          .substring(parts.decimalSeparatorIndex + 1)
-          .replaceAll(RegExp(r'[^0-9]'), '')
-          .length;
-      cursor = formattedDecimalIndex + 1 + fractionDigitsBeforeCursor;
+    final formatted = formatCurrencyText(text);
+
+    // Se ubica el cursor después de la misma cantidad de dígitos (y de la
+    // coma) que tenía antes del formato.
+    final before = _normalize(text.substring(0, cursor));
+    final significant = before.length;
+    var position = 0;
+    var seen = 0;
+    while (position < formatted.length && seen < significant) {
+      if (formatted[position] != _thousands) seen++;
+      position++;
     }
+    // Si se quitaron ceros a la izquierda, el cursor no pasa del final.
+    cursor = position.clamp(0, formatted.length);
 
     return TextEditingValue(
       text: formatted,

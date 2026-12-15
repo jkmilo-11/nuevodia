@@ -1,11 +1,13 @@
 import 'package:material_ui/material_ui.dart';
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import '../services/auth_service.dart';
+import '../services/session_service.dart';
+import '../state/app_state.dart';
+import '../theme/app_theme.dart';
 import '../utils/error_message.dart';
-import 'dashboard_screen.dart';
 import 'profile_screen.dart' show DataLocationNotice;
 
+/// Inicio de sesión y registro.
 class AuthScreen extends StatefulWidget {
   const AuthScreen({super.key});
 
@@ -14,29 +16,27 @@ class AuthScreen extends StatefulWidget {
 }
 
 class _AuthScreenState extends State<AuthScreen> {
-  static const FlutterSecureStorage _credentialStorage = FlutterSecureStorage();
-  static const String _savedEmailKey = 'remembered_login_email';
-  // Versiones anteriores guardaban la contraseña en texto plano con esta
-  // clave. Ya no se guarda; solo se borra si existe.
-  static const String _legacyPasswordKey = 'remembered_login_password';
-
+  final _formKey = GlobalKey<FormState>();
+  final _session = SessionService();
   final AuthService _auth = AuthService();
 
   final _nameController = TextEditingController();
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
+  final _confirmController = TextEditingController();
 
-  bool isRegister = false;
-  bool loading = false;
-  bool obscurePassword = true;
-  bool rememberCredentials = true;
-  bool _credentialsLoading = true;
-  String? _credentialStorageWarning;
+  bool _isRegister = false;
+  bool _loading = false;
+  bool _obscurePassword = true;
+  bool _rememberEmail = true;
+  bool _emailLoading = true;
+  String? _error;
+  String? _storageWarning;
 
   @override
   void initState() {
     super.initState();
-    _loadRememberedCredentials();
+    _loadRememberedEmail();
   }
 
   @override
@@ -44,52 +44,65 @@ class _AuthScreenState extends State<AuthScreen> {
     _nameController.dispose();
     _emailController.dispose();
     _passwordController.dispose();
+    _confirmController.dispose();
     super.dispose();
   }
 
-  void showMessage(String message) {
-    ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text(message)));
-  }
-
-  Future<void> _loadRememberedCredentials() async {
+  Future<void> _loadRememberedEmail() async {
     try {
-      final email = await _credentialStorage.read(key: _savedEmailKey);
-      await _credentialStorage.delete(key: _legacyPasswordKey);
-
+      final email = await _session.rememberedEmail();
       if (!mounted) return;
-
-      setState(() {
-        if (email != null) _emailController.text = email;
-      });
+      if (email != null && _emailController.text.isEmpty) {
+        _emailController.text = email;
+      }
     } catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _credentialStorageWarning = 'No se pudo cargar el correo guardado: $e';
-      });
+      if (mounted) {
+        setState(
+          () => _storageWarning = 'No se pudo cargar el correo guardado.',
+        );
+      }
     } finally {
-      if (mounted) setState(() => _credentialsLoading = false);
+      if (mounted) setState(() => _emailLoading = false);
     }
   }
 
-  Future<void> _saveCredentials() async {
-    if (rememberCredentials) {
-      await _credentialStorage.write(
-        key: _savedEmailKey,
-        value: _emailController.text.trim(),
-      );
-    } else {
-      await _credentialStorage.delete(key: _savedEmailKey);
-    }
-  }
-
-  Future<void> submit() async {
-    if (loading || _credentialsLoading) return;
-
-    setState(() => loading = true);
-
+  /// Si se pidió, guarda el correo y la sesión (para no tener que volver a
+  /// entrar). Devuelve un aviso si no se pudo, sin impedir la entrada.
+  Future<String?> _persistLogin(int userId) async {
     try {
-      if (isRegister) {
+      await _session.rememberEmail(
+        _rememberEmail ? _emailController.text.trim().toLowerCase() : null,
+      );
+      if (_rememberEmail) {
+        await _session.save(userId);
+      } else {
+        await _session.clear();
+      }
+      return null;
+    } catch (_) {
+      return 'Iniciaste sesión, pero este navegador no permitió recordar tu '
+          'correo ni la sesión. Tendrás que volver a entrar la próxima vez.';
+    }
+  }
+
+  void _toggleMode() {
+    setState(() {
+      _isRegister = !_isRegister;
+      _error = null;
+      _confirmController.clear();
+    });
+    _formKey.currentState?.reset();
+  }
+
+  Future<void> _submit() async {
+    if (_loading || _emailLoading) return;
+    setState(() => _error = null);
+    if (!_formKey.currentState!.validate()) return;
+
+    setState(() => _loading = true);
+    final app = AppScope.read(context);
+    try {
+      if (_isRegister) {
         await _auth.register(
           name: _nameController.text,
           email: _emailController.text,
@@ -101,30 +114,14 @@ class _AuthScreenState extends State<AuthScreen> {
         email: _emailController.text,
         password: _passwordController.text,
       );
-
       if (!mounted) return;
-
       if (user == null) {
-        showMessage('Correo o contraseña incorrectos.');
+        setState(() => _error = 'Correo o contraseña incorrectos.');
         return;
       }
 
-      String? storageWarning;
-      try {
-        await _saveCredentials();
-      } catch (e) {
-        storageWarning =
-            'Iniciaste sesión, pero no se pudo guardar el correo: $e';
-      }
-
+      final warning = await _persistLogin(user.id);
       if (!mounted) return;
-
-      // Se copia a una variable final antes de usarla en el diálogo: con
-      // `storageWarning!` dentro del builder, la compilación web en modo
-      // release (dart2js) mostraba el diálogo aunque no hubiera aviso y
-      // fallaba con "Null check operator used on a null value", dejando
-      // el inicio de sesión bloqueado.
-      final warning = storageWarning;
       if (warning != null) {
         await showDialog<void>(
           context: context,
@@ -139,35 +136,26 @@ class _AuthScreenState extends State<AuthScreen> {
             ],
           ),
         );
+        if (!mounted) return;
       }
-
-      if (!mounted) return;
 
       await showDialog<void>(
         context: context,
-        barrierDismissible: false,
         builder: (_) => const _SunWelcomeDialog(),
       );
-
-      if (!mounted) return;
-
-      Navigator.pushReplacement(
-        context,
-        MaterialPageRoute(builder: (_) => DashboardScreen(user: user)),
-      );
+      app.signIn(user);
     } catch (e) {
-      if (mounted) {
-        showMessage(friendlyError(e));
-      }
+      if (mounted) setState(() => _error = friendlyError(e));
     } finally {
-      if (mounted) {
-        setState(() => loading = false);
-      }
+      if (mounted) setState(() => _loading = false);
     }
   }
 
   @override
   Widget build(BuildContext context) {
+    final busy = _loading || _emailLoading;
+    final scheme = Theme.of(context).colorScheme;
+
     return Scaffold(
       body: Container(
         decoration: const BoxDecoration(
@@ -182,24 +170,23 @@ class _AuthScreenState extends State<AuthScreen> {
             const Positioned(
               top: 28,
               right: 12,
-              child: Icon(Icons.wb_sunny, size: 150, color: Color(0x33E6A700)),
+              child: ExcludeSemantics(
+                child: Icon(
+                  Icons.wb_sunny,
+                  size: 150,
+                  color: Color(0x33E6A700),
+                ),
+              ),
             ),
             const Positioned(
               bottom: 30,
               left: 18,
-              child: Icon(
-                Icons.trending_up,
-                size: 110,
-                color: Color(0x33168B70),
-              ),
-            ),
-            const Positioned(
-              bottom: 105,
-              right: 22,
-              child: Icon(
-                Icons.savings_outlined,
-                size: 72,
-                color: Color(0x33168B70),
+              child: ExcludeSemantics(
+                child: Icon(
+                  Icons.trending_up,
+                  size: 110,
+                  color: Color(0x33168B70),
+                ),
               ),
             ),
             SafeArea(
@@ -216,151 +203,207 @@ class _AuthScreenState extends State<AuthScreen> {
                       ),
                       child: Padding(
                         padding: const EdgeInsets.all(28),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            const Icon(
-                              Icons.account_balance_wallet_rounded,
-                              size: 75,
-                              color: Color(0xFF168B70),
-                            ),
-                            const SizedBox(height: 15),
-                            const Text(
-                              'NuevoDia 🌞',
-                              textAlign: TextAlign.center,
-                              style: TextStyle(
-                                fontSize: 34,
-                                fontWeight: FontWeight.bold,
-                                color: Color(0xFF168B70),
-                              ),
-                            ),
-                            const SizedBox(height: 8),
-                            Text(
-                              isRegister
-                                  ? 'Comienza a organizar tu dinero'
-                                  : 'Administra mejor tu dinero',
-                              textAlign: TextAlign.center,
-                              style: const TextStyle(
-                                color: Colors.grey,
-                                fontSize: 15,
-                              ),
-                            ),
-                            const SizedBox(height: 30),
-                            if (isRegister) ...[
-                              const DataLocationNotice(),
-                              const SizedBox(height: 15),
-                              TextField(
-                                controller: _nameController,
-                                decoration: const InputDecoration(
-                                  labelText: 'Nombre completo',
-                                  prefixIcon: Icon(Icons.person_outline),
-                                  border: OutlineInputBorder(),
+                        child: AutofillGroup(
+                          child: Form(
+                            key: _formKey,
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                const Icon(
+                                  Icons.account_balance_wallet_rounded,
+                                  size: 64,
+                                  color: AppColors.brand,
                                 ),
-                              ),
-                              const SizedBox(height: 15),
-                            ],
-                            TextField(
-                              controller: _emailController,
-                              enabled: !_credentialsLoading,
-                              keyboardType: TextInputType.emailAddress,
-                              autofillHints: const [AutofillHints.email],
-                              decoration: const InputDecoration(
-                                labelText: 'Correo electrónico',
-                                prefixIcon: Icon(Icons.email_outlined),
-                                border: OutlineInputBorder(),
-                              ),
-                            ),
-                            const SizedBox(height: 15),
-                            TextField(
-                              controller: _passwordController,
-                              enabled: !_credentialsLoading,
-                              obscureText: obscurePassword,
-                              autofillHints: const [AutofillHints.password],
-                              decoration: InputDecoration(
-                                labelText: 'Contraseña',
-                                prefixIcon: const Icon(Icons.lock_outline),
-                                border: const OutlineInputBorder(),
-                                suffixIcon: IconButton(
-                                  onPressed: _credentialsLoading
-                                      ? null
-                                      : () {
-                                          setState(() {
-                                            obscurePassword = !obscurePassword;
-                                          });
-                                        },
-                                  icon: Icon(
-                                    obscurePassword
-                                        ? Icons.visibility
-                                        : Icons.visibility_off,
+                                const SizedBox(height: 12),
+                                Semantics(
+                                  header: true,
+                                  child: const Text(
+                                    'NuevoDia',
+                                    textAlign: TextAlign.center,
+                                    style: TextStyle(
+                                      fontSize: 34,
+                                      fontWeight: FontWeight.bold,
+                                      color: AppColors.brand,
+                                    ),
                                   ),
                                 ),
-                              ),
-                            ),
-                            CheckboxListTile(
-                              contentPadding: EdgeInsets.zero,
-                              controlAffinity: ListTileControlAffinity.leading,
-                              value: rememberCredentials,
-                              onChanged: _credentialsLoading || loading
-                                  ? null
-                                  : (value) {
-                                      setState(
-                                        () => rememberCredentials =
-                                            value ?? false,
-                                      );
-                                    },
-                              title: const Text(
-                                'Recordar mi correo en este dispositivo',
-                              ),
-                              dense: true,
-                            ),
-                            if (_credentialStorageWarning != null) ...[
-                              const SizedBox(height: 4),
-                              Text(
-                                _credentialStorageWarning!,
-                                style: const TextStyle(
-                                  color: Colors.red,
-                                  fontSize: 12,
+                                const SizedBox(height: 6),
+                                Text(
+                                  _isRegister
+                                      ? 'Crea tu cuenta y organiza tu dinero'
+                                      : 'Administra mejor tu dinero',
+                                  textAlign: TextAlign.center,
+                                  style: TextStyle(
+                                    color: Colors.grey.shade700,
+                                    fontSize: 15,
+                                  ),
                                 ),
-                              ),
-                            ],
-                            const SizedBox(height: 16),
-                            SizedBox(
-                              height: 50,
-                              child: FilledButton(
-                                onPressed: loading || _credentialsLoading
-                                    ? null
-                                    : submit,
-                                child: loading || _credentialsLoading
-                                    ? const SizedBox(
-                                        width: 22,
-                                        height: 22,
-                                        child: CircularProgressIndicator(
-                                          strokeWidth: 2,
-                                        ),
-                                      )
-                                    : Text(
-                                        isRegister
-                                            ? 'Crear cuenta'
-                                            : 'Iniciar sesión',
+                                const SizedBox(height: 24),
+                                if (_isRegister) ...[
+                                  const DataLocationNotice(),
+                                  const SizedBox(height: 16),
+                                  TextFormField(
+                                    controller: _nameController,
+                                    enabled: !busy,
+                                    textInputAction: TextInputAction.next,
+                                    textCapitalization:
+                                        TextCapitalization.words,
+                                    autofillHints: const [AutofillHints.name],
+                                    decoration: const InputDecoration(
+                                      labelText: 'Nombre',
+                                      prefixIcon: Icon(Icons.person_outline),
+                                    ),
+                                    validator: (v) => (v ?? '').trim().isEmpty
+                                        ? 'Escribe tu nombre.'
+                                        : null,
+                                  ),
+                                  const SizedBox(height: 14),
+                                ],
+                                TextFormField(
+                                  controller: _emailController,
+                                  enabled: !busy,
+                                  keyboardType: TextInputType.emailAddress,
+                                  textInputAction: TextInputAction.next,
+                                  autofillHints: const [AutofillHints.email],
+                                  decoration: const InputDecoration(
+                                    labelText: 'Correo electrónico',
+                                    prefixIcon: Icon(Icons.email_outlined),
+                                  ),
+                                  validator: (v) => AuthService.emailProblem(
+                                    (v ?? '').trim().toLowerCase(),
+                                  ),
+                                ),
+                                const SizedBox(height: 14),
+                                TextFormField(
+                                  controller: _passwordController,
+                                  enabled: !busy,
+                                  obscureText: _obscurePassword,
+                                  textInputAction: _isRegister
+                                      ? TextInputAction.next
+                                      : TextInputAction.done,
+                                  onFieldSubmitted: _isRegister
+                                      ? null
+                                      : (_) => _submit(),
+                                  autofillHints: [
+                                    _isRegister
+                                        ? AutofillHints.newPassword
+                                        : AutofillHints.password,
+                                  ],
+                                  decoration: InputDecoration(
+                                    labelText: 'Contraseña',
+                                    prefixIcon: const Icon(Icons.lock_outline),
+                                    helperText: _isRegister
+                                        ? 'Mínimo 8 caracteres, con letras y '
+                                              'números.'
+                                        : null,
+                                    suffixIcon: IconButton(
+                                      tooltip: _obscurePassword
+                                          ? 'Mostrar contraseña'
+                                          : 'Ocultar contraseña',
+                                      onPressed: () => setState(
+                                        () => _obscurePassword =
+                                            !_obscurePassword,
                                       ),
-                              ),
+                                      icon: Icon(
+                                        _obscurePassword
+                                            ? Icons.visibility
+                                            : Icons.visibility_off,
+                                      ),
+                                    ),
+                                  ),
+                                  validator: (v) {
+                                    if ((v ?? '').isEmpty) {
+                                      return 'Escribe tu contraseña.';
+                                    }
+                                    return _isRegister
+                                        ? AuthService.passwordProblem(v!)
+                                        : null;
+                                  },
+                                ),
+                                if (_isRegister) ...[
+                                  const SizedBox(height: 14),
+                                  TextFormField(
+                                    controller: _confirmController,
+                                    enabled: !busy,
+                                    obscureText: _obscurePassword,
+                                    textInputAction: TextInputAction.done,
+                                    onFieldSubmitted: (_) => _submit(),
+                                    decoration: const InputDecoration(
+                                      labelText: 'Repite la contraseña',
+                                      prefixIcon: Icon(Icons.lock_outline),
+                                    ),
+                                    validator: (v) =>
+                                        v != _passwordController.text
+                                        ? 'Las contraseñas no coinciden.'
+                                        : null,
+                                  ),
+                                ],
+                                CheckboxListTile(
+                                  contentPadding: EdgeInsets.zero,
+                                  controlAffinity:
+                                      ListTileControlAffinity.leading,
+                                  value: _rememberEmail,
+                                  onChanged: busy
+                                      ? null
+                                      : (value) => setState(
+                                          () => _rememberEmail = value ?? false,
+                                        ),
+                                  title: const Text(
+                                    'Recordar mi correo y mantener la sesión '
+                                    'en este dispositivo',
+                                  ),
+                                  dense: true,
+                                ),
+                                if (_storageWarning != null)
+                                  Text(
+                                    _storageWarning!,
+                                    style: TextStyle(
+                                      color: scheme.error,
+                                      fontSize: 12,
+                                    ),
+                                  ),
+                                if (_error != null) ...[
+                                  const SizedBox(height: 4),
+                                  Semantics(
+                                    liveRegion: true,
+                                    child: Text(
+                                      _error!,
+                                      style: TextStyle(color: scheme.error),
+                                    ),
+                                  ),
+                                ],
+                                const SizedBox(height: 16),
+                                SizedBox(
+                                  height: 50,
+                                  child: FilledButton(
+                                    onPressed: busy ? null : _submit,
+                                    child: busy
+                                        ? const SizedBox(
+                                            width: 22,
+                                            height: 22,
+                                            child: CircularProgressIndicator(
+                                              strokeWidth: 2,
+                                            ),
+                                          )
+                                        : Text(
+                                            _isRegister
+                                                ? 'Crear cuenta'
+                                                : 'Iniciar sesión',
+                                          ),
+                                  ),
+                                ),
+                                const SizedBox(height: 10),
+                                TextButton(
+                                  onPressed: busy ? null : _toggleMode,
+                                  child: Text(
+                                    _isRegister
+                                        ? 'Ya tengo una cuenta'
+                                        : '¿No tienes cuenta? Regístrate',
+                                  ),
+                                ),
+                              ],
                             ),
-                            const SizedBox(height: 10),
-                            TextButton(
-                              onPressed: loading || _credentialsLoading
-                                  ? null
-                                  : () {
-                                      setState(() {
-                                        isRegister = !isRegister;
-                                      });
-                                    },
-                              child: Text(
-                                isRegister
-                                    ? 'Ya tengo una cuenta'
-                                    : '¿No tienes cuenta? Regístrate',
-                              ),
-                            ),
-                          ],
+                          ),
                         ),
                       ),
                     ),
@@ -386,20 +429,25 @@ class _SunWelcomeDialogState extends State<_SunWelcomeDialog>
     with SingleTickerProviderStateMixin {
   late final AnimationController _controller;
   late final Animation<double> _scale;
+  bool _closed = false;
 
   @override
   void initState() {
     super.initState();
     _controller = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 1100),
+      duration: const Duration(milliseconds: 900),
     );
     _scale = CurvedAnimation(parent: _controller, curve: Curves.elasticOut);
     _controller.forward();
 
-    Future<void>.delayed(const Duration(milliseconds: 1800), () {
-      if (mounted) Navigator.of(context).pop();
-    });
+    Future<void>.delayed(const Duration(milliseconds: 1200), _close);
+  }
+
+  void _close() {
+    if (_closed || !mounted) return;
+    _closed = true;
+    Navigator.of(context).pop();
   }
 
   @override
@@ -410,33 +458,36 @@ class _SunWelcomeDialogState extends State<_SunWelcomeDialog>
 
   @override
   Widget build(BuildContext context) {
-    return Dialog(
-      backgroundColor: Colors.transparent,
-      child: Container(
-        padding: const EdgeInsets.all(28),
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(28),
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            AnimatedBuilder(
-              animation: _controller,
-              builder: (context, child) => Transform.rotate(
-                angle: -0.12 + (_controller.value * 0.24),
-                child: ScaleTransition(scale: _scale, child: child),
+    return GestureDetector(
+      onTap: _close,
+      child: Dialog(
+        backgroundColor: Colors.transparent,
+        child: Container(
+          padding: const EdgeInsets.all(28),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(28),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              AnimatedBuilder(
+                animation: _controller,
+                builder: (context, child) => Transform.rotate(
+                  angle: -0.12 + (_controller.value * 0.24),
+                  child: ScaleTransition(scale: _scale, child: child),
+                ),
+                child: const Text('🌞', style: TextStyle(fontSize: 82)),
               ),
-              child: const Text('🌞', style: TextStyle(fontSize: 82)),
-            ),
-            const SizedBox(height: 12),
-            const Text(
-              '¡Bienvenido!',
-              style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
-            ),
-            const SizedBox(height: 6),
-            const Text('Tu día financiero comienza ahora.'),
-          ],
+              const SizedBox(height: 12),
+              const Text(
+                '¡Bienvenido!',
+                style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
+              ),
+              const SizedBox(height: 6),
+              const Text('Tu día financiero comienza ahora.'),
+            ],
+          ),
         ),
       ),
     );
