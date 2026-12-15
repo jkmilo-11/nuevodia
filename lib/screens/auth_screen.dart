@@ -4,6 +4,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import '../services/auth_service.dart';
 import '../utils/error_message.dart';
 import 'dashboard_screen.dart';
+import 'profile_screen.dart' show DataLocationNotice;
 
 class AuthScreen extends StatefulWidget {
   const AuthScreen({super.key});
@@ -246,6 +247,8 @@ class _AuthScreenState extends State<AuthScreen> {
                             ),
                             const SizedBox(height: 30),
                             if (isRegister) ...[
+                              const DataLocationNotice(),
+                              const SizedBox(height: 15),
                               TextField(
                                 controller: _nameController,
                                 decoration: const InputDecoration(

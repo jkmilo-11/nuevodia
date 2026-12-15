@@ -19,6 +19,7 @@ class _IncomeScreenState extends State<IncomeScreen> {
 
   final TextEditingController _grossController = TextEditingController();
   final TextEditingController _deductionsController = TextEditingController();
+  final TextEditingController _descriptionController = TextEditingController();
 
   late final TextEditingController _monthController;
 
@@ -76,15 +77,46 @@ class _IncomeScreenState extends State<IncomeScreen> {
     setState(() => _saving = true);
 
     try {
+      // Si el mes ya tiene ingresos, se confirma que este es uno adicional
+      // (antes se reemplazaba el anterior sin avisar).
+      final existing = await _service.getMonthNetTotal(widget.userId, month);
+      if (existing > 0) {
+        if (!mounted) return;
+        final confirmed = await showDialog<bool>(
+          context: context,
+          builder: (dialogContext) => AlertDialog(
+            title: const Text('Este mes ya tiene ingresos'),
+            content: Text(
+              'Ya registraste \$${existing.toStringAsFixed(0)} netos en '
+              '$month. Este ingreso se sumará como uno adicional; el '
+              'anterior no se modifica.',
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext, false),
+                child: const Text('Cancelar'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(dialogContext, true),
+                child: const Text('Agregar ingreso'),
+              ),
+            ],
+          ),
+        );
+        if (confirmed != true) return;
+      }
+
       await _service.saveIncome(
         userId: widget.userId,
         month: month,
         grossIncome: gross,
         deductions: deductions,
+        description: _descriptionController.text,
       );
 
       _grossController.clear();
       _deductionsController.clear();
+      _descriptionController.clear();
 
       await _loadIncomes();
 
@@ -192,6 +224,7 @@ class _IncomeScreenState extends State<IncomeScreen> {
         month: month,
         grossIncome: gross,
         deductions: deductions,
+        description: (income['description'] as String?) ?? '',
       );
       await _loadIncomes();
       if (!mounted) return;
@@ -253,6 +286,7 @@ class _IncomeScreenState extends State<IncomeScreen> {
   void dispose() {
     _grossController.dispose();
     _deductionsController.dispose();
+    _descriptionController.dispose();
     _monthController.dispose();
     super.dispose();
   }
@@ -275,6 +309,16 @@ class _IncomeScreenState extends State<IncomeScreen> {
             decoration: const InputDecoration(
               labelText: 'Mes (AAAA-MM)',
               hintText: '2026-11',
+              border: OutlineInputBorder(),
+            ),
+          ),
+          const SizedBox(height: 12),
+
+          TextField(
+            controller: _descriptionController,
+            decoration: const InputDecoration(
+              labelText: 'Descripción (opcional)',
+              hintText: 'Ej. Salario, trabajo extra',
               border: OutlineInputBorder(),
             ),
           ),
@@ -324,7 +368,11 @@ class _IncomeScreenState extends State<IncomeScreen> {
             ..._incomes.map((income) {
               return Card(
                 child: ListTile(
-                  title: Text('Mes: ${income['month']}'),
+                  title: Text(
+                    (income['description'] as String?)?.isNotEmpty == true
+                        ? '${income['description']} · ${income['month']}'
+                        : 'Mes: ${income['month']}',
+                  ),
                   subtitle: Text(
                     'Bruto: ${_formatMoney(income['gross_income'])}\n'
                     'Deducciones: ${_formatMoney(income['deductions'])}\n'

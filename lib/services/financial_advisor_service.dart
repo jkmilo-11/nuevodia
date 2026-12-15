@@ -9,24 +9,17 @@ class FinancialAdvisorService {
     final now = DateTime.now();
     final month = '${now.year}-${now.month.toString().padLeft(2, '0')}';
 
-    // Buscar los ingresos del mes actual.
-    final incomeResults = await db.query(
-      'monthly_income',
-      where: 'user_id = ? AND month = ?',
-      whereArgs: [userId, month],
-      limit: 1,
+    // Sumar todos los ingresos del mes actual (puede haber varios).
+    final incomeResults = await db.rawQuery(
+      'SELECT SUM(gross_income) AS gross, SUM(deductions) AS deductions, '
+      'SUM(net_income) AS net FROM monthly_income '
+      'WHERE user_id = ? AND month = ?',
+      [userId, month],
     );
-
-    double grossIncome = 0;
-    double deductions = 0;
-    double netIncome = 0;
-
-    if (incomeResults.isNotEmpty) {
-      final income = incomeResults.first;
-      grossIncome = (income['gross_income'] as num).toDouble();
-      deductions = (income['deductions'] as num).toDouble();
-      netIncome = (income['net_income'] as num).toDouble();
-    }
+    final income = incomeResults.first;
+    final grossIncome = (income['gross'] as num?)?.toDouble() ?? 0.0;
+    final deductions = (income['deductions'] as num?)?.toDouble() ?? 0.0;
+    final netIncome = (income['net'] as num?)?.toDouble() ?? 0.0;
 
     // Calcular gastos del mes actual.
     final startDate = '$month-01';

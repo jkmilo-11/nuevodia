@@ -9,19 +9,13 @@ class BudgetService {
     final now = DateTime.now();
     final month = '${now.year}-${now.month.toString().padLeft(2, '0')}';
 
-    // Consultar los ingresos netos del mes.
-    final incomeResults = await db.query(
-      'monthly_income',
-      where: 'user_id = ? AND month = ?',
-      whereArgs: [userId, month],
-      limit: 1,
+    // Sumar los ingresos netos del mes (puede haber varios).
+    final incomeResults = await db.rawQuery(
+      'SELECT SUM(net_income) AS total FROM monthly_income '
+      'WHERE user_id = ? AND month = ?',
+      [userId, month],
     );
-
-    double netIncome = 0;
-
-    if (incomeResults.isNotEmpty) {
-      netIncome = (incomeResults.first['net_income'] as num).toDouble();
-    }
+    final netIncome = (incomeResults.first['total'] as num?)?.toDouble() ?? 0.0;
 
     // Consultar los gastos del mes agrupados por categoría.
     final startDate = '$month-01';

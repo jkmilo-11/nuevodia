@@ -149,4 +149,43 @@ class AuthService {
     // No se devuelve el hash ni la sal al resto de la app.
     return {'id': user['id'], 'name': user['name'], 'email': user['email']};
   }
+
+  /// Comprueba la contraseña de un usuario ya autenticado (para acciones
+  /// sensibles como borrar la cuenta).
+  Future<bool> checkPassword({
+    required int userId,
+    required String password,
+  }) async {
+    final db = await _helper.database;
+    final users = await db.query(
+      'users',
+      columns: ['salt', 'password_hash'],
+      where: 'id = ?',
+      whereArgs: [userId],
+      limit: 1,
+    );
+    if (users.isEmpty) return false;
+    return _verifyPassword(
+      password,
+      users.first['salt'] as String,
+      users.first['password_hash'] as String,
+    );
+  }
+
+  /// Borra la cuenta y todos sus datos (ingresos, gastos y metas).
+  Future<void> deleteAccount({
+    required int userId,
+    required String password,
+  }) async {
+    if (!await checkPassword(userId: userId, password: password)) {
+      throw Exception('La contraseña no es correcta.');
+    }
+    final db = await _helper.database;
+    await db.transaction((txn) async {
+      for (final table in ['monthly_income', 'movements', 'savings_goals']) {
+        await txn.delete(table, where: 'user_id = ?', whereArgs: [userId]);
+      }
+      await txn.delete('users', where: 'id = ?', whereArgs: [userId]);
+    });
+  }
 }

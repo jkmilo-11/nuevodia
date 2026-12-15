@@ -1,10 +1,14 @@
+import 'dart:io';
+
 import 'package:crypto/crypto.dart';
 
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:nuevodia/database/database_helper.dart';
 import 'package:nuevodia/services/auth_service.dart';
+import 'package:nuevodia/services/data_export_service.dart';
 import 'package:nuevodia/services/income_service.dart';
 import 'package:nuevodia/services/savings_goal_service.dart';
 
@@ -82,6 +86,49 @@ void main() {
     });
   });
 
+  group('Cuenta y respaldo', () {
+    test('borrar la cuenta elimina todos sus datos', () async {
+      final auth = AuthService();
+      final userId = await auth.register(
+        name: 'Ana',
+        email: 'ana@correo.com',
+        password: 'secreta123',
+      );
+      await IncomeService().saveIncome(
+        userId: userId,
+        month: '2026-12',
+        grossIncome: 1000,
+        deductions: 0,
+      );
+
+      await expectLater(
+        auth.deleteAccount(userId: userId, password: 'otra-clave'),
+        throwsException,
+      );
+      await auth.deleteAccount(userId: userId, password: 'secreta123');
+
+      final db = await DatabaseHelper.instance.database;
+      expect(await db.query('users'), isEmpty);
+      expect(await db.query('monthly_income'), isEmpty);
+    });
+
+    test('el respaldo CSV usa ; y coma decimal', () async {
+      final userId = await _createUser();
+      await IncomeService().saveIncome(
+        userId: userId,
+        month: '2026-12',
+        grossIncome: 1500.5,
+        deductions: 0,
+        description: 'Salario; diciembre',
+      );
+
+      final csv = await DataExportService().buildCsv(userId);
+      final lines = csv.split('\r\n');
+      expect(lines.first, 'Tipo;Fecha;Categoría o meta;Descripción;Monto');
+      expect(lines[1], 'Ingreso neto;2026-12;;"Salario; diciembre";1500,50');
+    });
+  });
+
   group('SavingsGoalService', () {
     final service = SavingsGoalService();
 
@@ -120,37 +167,99 @@ void main() {
   group('IncomeService', () {
     final service = IncomeService();
 
-    test('no permite mover un ingreso a un mes ya registrado', () async {
+    test('guarda varios ingresos en el mismo mes sin borrar ninguno', () async {
       final userId = await _createUser();
       await service.saveIncome(
         userId: userId,
-        month: '2026-11',
-        grossIncome: 1000,
-        deductions: 100,
+        month: '2026-12',
+        grossIncome: 4500000,
+        deductions: 450000,
+        description: 'Salario',
       );
-      final decemberId = await service.saveIncome(
+      await service.saveIncome(
         userId: userId,
         month: '2026-12',
-        grossIncome: 2000,
-        deductions: 200,
+        grossIncome: 100,
+        deductions: 0,
       );
 
-      await expectLater(
-        service.updateIncome(
-          userId: userId,
-          incomeId: decemberId,
-          month: '2026-11',
-          grossIncome: 2000,
-          deductions: 200,
-        ),
-        throwsA(
-          isA<Exception>().having(
-            (e) => e.toString(),
-            'message',
-            contains('Ya tienes un ingreso registrado para 2026-11'),
-          ),
+      final incomes = await service.getIncomes(userId);
+      expect(incomes, hasLength(2));
+      expect(await service.getMonthNetTotal(userId, '2026-12'), 4050100);
+    });
+  });
+
+  group('DatabaseHelper', () {
+    test('migra una base de la versión 1 sin perder ingresos', () async {
+      final factory = databaseFactory;
+      final dir = await Directory.systemTemp.createTemp('nuevodia_test');
+      final path = '${dir.path}/migracion.db';
+      // Base "antigua" con el esquema de la versión 1 y un ingreso.
+      final old = await factory.openDatabase(
+        path,
+        options: OpenDatabaseOptions(
+          version: 1,
+          singleInstance: false,
+          onCreate: (db, _) async {
+            await db.execute(
+              'CREATE TABLE users (id INTEGER PRIMARY KEY AUTOINCREMENT, '
+              'name TEXT NOT NULL, email TEXT NOT NULL UNIQUE, '
+              'password_hash TEXT NOT NULL, salt TEXT NOT NULL, '
+              'created_at TEXT NOT NULL)',
+            );
+            await db.execute(
+              'CREATE TABLE monthly_income (id INTEGER PRIMARY KEY '
+              'AUTOINCREMENT, user_id INTEGER NOT NULL, month TEXT NOT NULL, '
+              'gross_income REAL NOT NULL, deductions REAL NOT NULL, '
+              'net_income REAL NOT NULL, UNIQUE(user_id, month))',
+            );
+            await db.execute(
+              'CREATE TABLE movements (id INTEGER PRIMARY KEY AUTOINCREMENT, '
+              'user_id INTEGER NOT NULL, type TEXT NOT NULL, '
+              'category TEXT NOT NULL, description TEXT, amount REAL NOT NULL, '
+              'date TEXT NOT NULL)',
+            );
+            await db.execute(
+              'CREATE TABLE savings_goals (id INTEGER PRIMARY KEY '
+              'AUTOINCREMENT, user_id INTEGER NOT NULL, title TEXT NOT NULL, '
+              'target_amount REAL NOT NULL, saved_amount REAL NOT NULL '
+              'DEFAULT 0, target_date TEXT NOT NULL, created_at TEXT NOT NULL)',
+            );
+            await db.insert('users', {
+              'name': 'Ana',
+              'email': 'ana@correo.com',
+              'password_hash': 'x',
+              'salt': 'x',
+              'created_at': '2026-01-01',
+            });
+            await db.insert('monthly_income', {
+              'user_id': 1,
+              'month': '2026-11',
+              'gross_income': 1000,
+              'deductions': 100,
+              'net_income': 900,
+            });
+          },
         ),
       );
+
+      // La app abre la misma base (singleInstance) y la actualiza.
+      DatabaseHelper.databasePath = path;
+      final db = await DatabaseHelper.instance.database;
+      expect(await db.getVersion(), DatabaseHelper.schemaVersion);
+
+      final service = IncomeService();
+      expect(await service.getMonthNetTotal(1, '2026-11'), 900);
+      await service.saveIncome(
+        userId: 1,
+        month: '2026-11',
+        grossIncome: 500,
+        deductions: 0,
+      );
+      expect(await service.getMonthNetTotal(1, '2026-11'), 1400);
+      await old.close();
+      await DatabaseHelper.reset();
+      await dir.delete(recursive: true);
     });
   });
 }

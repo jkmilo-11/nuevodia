@@ -6,6 +6,7 @@ import 'expenses_screen.dart';
 import 'savings_screen.dart';
 import 'advisor_screen.dart';
 import 'budget_screen.dart';
+import 'profile_screen.dart';
 
 Future<void> _confirmSignOut(BuildContext context) async {
   final shouldSignOut = await showDialog<bool>(
@@ -141,6 +142,11 @@ class _DashboardScreenState extends State<DashboardScreen> {
         backgroundColor: const Color(0xFF168B70),
         foregroundColor: Colors.white,
         actions: [
+          IconButton(
+            tooltip: 'Mi perfil',
+            onPressed: () => _openTool(ProfileScreen(user: widget.user)),
+            icon: const Icon(Icons.person_outline),
+          ),
           IconButton(
             tooltip: 'Cerrar sesión',
             onPressed: () => _confirmSignOut(context),
