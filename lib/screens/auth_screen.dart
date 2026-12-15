@@ -118,12 +118,18 @@ class _AuthScreenState extends State<AuthScreen> {
 
       if (!mounted) return;
 
-      if (storageWarning != null) {
+      // Se copia a una variable final antes de usarla en el diálogo: con
+      // `storageWarning!` dentro del builder, la compilación web en modo
+      // release (dart2js) mostraba el diálogo aunque no hubiera aviso y
+      // fallaba con "Null check operator used on a null value", dejando
+      // el inicio de sesión bloqueado.
+      final warning = storageWarning;
+      if (warning != null) {
         await showDialog<void>(
           context: context,
           builder: (dialogContext) => AlertDialog(
             title: const Text('Sesión iniciada'),
-            content: Text(storageWarning!),
+            content: Text(warning),
             actions: [
               FilledButton(
                 onPressed: () => Navigator.pop(dialogContext),
