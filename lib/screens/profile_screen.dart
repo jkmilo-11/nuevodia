@@ -1,0 +1,354 @@
+import 'package:material_ui/material_ui.dart';
+
+import '../services/auth_service.dart';
+import '../services/data_export_service.dart';
+import '../services/session_service.dart';
+import '../state/app_state.dart';
+import '../utils/error_message.dart';
+import '../utils/file_saver/file_saver.dart';
+import '../widgets/common.dart';
+import '../widgets/forms/form_shell.dart';
+import '../widgets/text_controllers_scope.dart';
+
+/// Perfil: dónde se guardan los datos, respaldo, contraseña, cerrar sesión
+/// y borrado de la cuenta.
+class ProfileScreen extends StatefulWidget {
+  const ProfileScreen({super.key});
+
+  @override
+  State<ProfileScreen> createState() => _ProfileScreenState();
+}
+
+class _ProfileScreenState extends State<ProfileScreen> {
+  bool _exporting = false;
+
+  Future<void> _export() async {
+    final app = AppScope.read(context);
+    setState(() => _exporting = true);
+    try {
+      final csv = await DataExportService().buildCsv(app.currentUser.id);
+      final today = DateTime.now().toIso8601String().split('T').first;
+      final result = await saveTextFile('nuevodia-respaldo-$today.csv', csv);
+      if (!mounted) return;
+      showAppMessage(
+        context,
+        result == FileSaveResult.downloaded
+            ? 'Descargamos tu respaldo en un archivo CSV.'
+            : 'Copiamos tu respaldo (CSV) al portapapeles.',
+      );
+    } catch (e) {
+      if (mounted) {
+        showAppMessage(context, 'No se pudo exportar: ${friendlyError(e)}');
+      }
+    } finally {
+      if (mounted) setState(() => _exporting = false);
+    }
+  }
+
+  Future<void> _changePassword() async {
+    final saved = await showFormSheet<bool>(
+      context,
+      const ChangePasswordForm(),
+    );
+    if (saved == true && mounted) {
+      showAppMessage(context, 'Contraseña actualizada.');
+    }
+  }
+
+  Future<void> _signOut() async {
+    final app = AppScope.read(context);
+    await SessionService().clear();
+    if (!mounted) return;
+    Navigator.popUntil(context, (route) => route.isFirst);
+    app.signOut();
+  }
+
+  Future<void> _deleteAccount() async {
+    final password = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => TextControllersScope(
+        initialTexts: const [''],
+        builder: (context, controllers) {
+          void confirm() =>
+              Navigator.pop(dialogContext, controllers.single.text);
+          return AlertDialog(
+            title: const Text('Borrar mi cuenta'),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Se borrarán tu cuenta, tus ingresos, gastos y metas de '
+                  'este dispositivo. No se puede deshacer. Si quieres '
+                  'conservarlos, exporta un respaldo antes.',
+                ),
+                const SizedBox(height: 16),
+                TextField(
+                  controller: controllers.single,
+                  obscureText: true,
+                  autofocus: true,
+                  onSubmitted: (_) => confirm(),
+                  decoration: const InputDecoration(
+                    labelText: 'Escribe tu contraseña para confirmar',
+                  ),
+                ),
+              ],
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext),
+                child: const Text('Cancelar'),
+              ),
+              FilledButton(
+                style: FilledButton.styleFrom(
+                  backgroundColor: Theme.of(context).colorScheme.error,
+                  foregroundColor: Theme.of(context).colorScheme.onError,
+                ),
+                onPressed: confirm,
+                child: const Text('Borrar todo'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+
+    if (password == null || password.isEmpty || !mounted) return;
+
+    final app = AppScope.read(context);
+    final user = app.currentUser;
+    try {
+      await AuthService().deleteAccount(userId: user.id, password: password);
+      final session = SessionService();
+      await session.clear();
+      await session.forgetEmail(user.email);
+      if (!mounted) return;
+      final messenger = ScaffoldMessenger.of(context);
+      Navigator.popUntil(context, (route) => route.isFirst);
+      app.signOut();
+      messenger.hideCurrentSnackBar();
+      messenger.showSnackBar(
+        const SnackBar(content: Text('Tu cuenta y tus datos se borraron.')),
+      );
+    } catch (e) {
+      if (mounted) showAppMessage(context, friendlyError(e));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final user = AppScope.of(context).user;
+    if (user == null) return const Scaffold();
+
+    return Scaffold(
+      appBar: AppBar(title: const Text('Mi perfil')),
+      body: AppListView(
+        children: [
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: CircleAvatar(
+              child: Text(user.name.characters.first.toUpperCase()),
+            ),
+            title: Text(
+              user.name,
+              style: const TextStyle(fontWeight: FontWeight.bold),
+            ),
+            subtitle: Text(user.email),
+          ),
+          const SizedBox(height: 16),
+          const DataLocationNotice(),
+          const SizedBox(height: 24),
+          Text('Tus datos', style: theme.textTheme.titleMedium),
+          const SizedBox(height: 8),
+          Card(
+            child: ListTile(
+              leading: const Icon(Icons.download_outlined),
+              title: const Text('Exportar respaldo (CSV)'),
+              subtitle: const Text(
+                'Ingresos, gastos, metas y aportes en un archivo que puedes '
+                'abrir en Excel o guardar como copia de seguridad.',
+              ),
+              trailing: _exporting
+                  ? const SizedBox(
+                      width: 20,
+                      height: 20,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : null,
+              onTap: _exporting ? null : _export,
+            ),
+          ),
+          const SizedBox(height: 16),
+          Text('Cuenta', style: theme.textTheme.titleMedium),
+          const SizedBox(height: 8),
+          Card(
+            child: Column(
+              children: [
+                ListTile(
+                  leading: const Icon(Icons.password_outlined),
+                  title: const Text('Cambiar contraseña'),
+                  onTap: _changePassword,
+                ),
+                ListTile(
+                  leading: const Icon(Icons.logout),
+                  title: const Text('Cerrar sesión'),
+                  subtitle: const Text(
+                    'Tus datos se quedan guardados en este dispositivo.',
+                  ),
+                  onTap: _signOut,
+                ),
+              ],
+            ),
+          ),
+          Card(
+            child: ListTile(
+              leading: Icon(
+                Icons.delete_forever_outlined,
+                color: theme.colorScheme.error,
+              ),
+              title: Text(
+                'Borrar mi cuenta y mis datos',
+                style: TextStyle(color: theme.colorScheme.error),
+              ),
+              subtitle: const Text('Elimina todo de este dispositivo.'),
+              onTap: _deleteAccount,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Formulario para cambiar la contraseña. Se cierra con `true` si se guardó.
+class ChangePasswordForm extends StatefulWidget {
+  const ChangePasswordForm({super.key});
+
+  @override
+  State<ChangePasswordForm> createState() => _ChangePasswordFormState();
+}
+
+class _ChangePasswordFormState extends State<ChangePasswordForm> {
+  final _formKey = GlobalKey<FormState>();
+  final _current = TextEditingController();
+  final _new = TextEditingController();
+  final _confirm = TextEditingController();
+  bool _saving = false;
+  String? _error;
+
+  @override
+  void dispose() {
+    _current.dispose();
+    _new.dispose();
+    _confirm.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    if (!_formKey.currentState!.validate()) return;
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+    final app = AppScope.read(context);
+    try {
+      await AuthService().changePassword(
+        userId: app.currentUser.id,
+        currentPassword: _current.text,
+        newPassword: _new.text,
+      );
+      if (mounted) Navigator.pop(context, true);
+    } catch (e) {
+      if (mounted) setState(() => _error = friendlyError(e));
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return FormShell(
+      formKey: _formKey,
+      title: 'Cambiar contraseña',
+      submitLabel: 'Guardar contraseña',
+      saving: _saving,
+      onSubmit: _submit,
+      error: _error,
+      children: [
+        TextFormField(
+          controller: _current,
+          obscureText: true,
+          autofocus: true,
+          textInputAction: TextInputAction.next,
+          decoration: const InputDecoration(labelText: 'Contraseña actual'),
+          validator: (v) =>
+              (v ?? '').isEmpty ? 'Escribe tu contraseña actual.' : null,
+        ),
+        TextFormField(
+          controller: _new,
+          obscureText: true,
+          textInputAction: TextInputAction.next,
+          decoration: const InputDecoration(
+            labelText: 'Contraseña nueva',
+            helperText: 'Mínimo 8 caracteres, con letras y números.',
+          ),
+          validator: (v) => AuthService.passwordProblem(v ?? ''),
+        ),
+        TextFormField(
+          controller: _confirm,
+          obscureText: true,
+          textInputAction: TextInputAction.done,
+          onFieldSubmitted: (_) => _submit(),
+          decoration: const InputDecoration(
+            labelText: 'Repite la contraseña nueva',
+          ),
+          validator: (v) =>
+              v != _new.text ? 'Las contraseñas no coinciden.' : null,
+        ),
+      ],
+    );
+  }
+}
+
+/// Explica con claridad dónde se guardan los datos y qué los protege.
+class DataLocationNotice extends StatelessWidget {
+  const DataLocationNotice({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: scheme.secondaryContainer.withValues(alpha: 0.5),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(
+            Icons.info_outline,
+            size: 20,
+            color: scheme.onSecondaryContainer,
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              'Tus datos se guardan solo en este dispositivo (en la web, '
+              'dentro de este navegador). No se envían a ningún servidor. '
+              'La contraseña evita que otras cuentas de la app los vean, '
+              'pero no los cifra: quien use este equipo podría leerlos. '
+              'Si borras los datos del navegador se pierden, así que '
+              'exporta un respaldo de vez en cuando.',
+              style: TextStyle(
+                fontSize: 13,
+                color: scheme.onSecondaryContainer,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}

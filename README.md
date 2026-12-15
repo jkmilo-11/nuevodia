@@ -1,52 +1,56 @@
-# NuevoDia 🌞
+# NuevoDia
 
 **NuevoDia** es una aplicación de finanzas personales hecha con **Flutter**. Sirve para registrar los ingresos y gastos del mes, crear metas de ahorro y recibir un presupuesto y recomendaciones según cómo se está usando el dinero.
 
-Los datos se guardan en una base de datos **SQLite local**, así que la app funciona sin servidor ni conexión a internet.
+Los datos se guardan en una base de datos **SQLite local**, así que la app funciona sin servidor ni conexión a internet. En la web quedan dentro del navegador: si se borran los datos del navegador se pierden, por eso la app permite exportar un respaldo en CSV.
 
 <p align="center">
   <img src="docs/screenshots/login.png" width="200" alt="Pantalla de inicio de sesión">
-  <img src="docs/screenshots/panel.png" width="200" alt="Panel principal con gráficos">
+  <img src="docs/screenshots/panel.png" width="200" alt="Inicio con el resumen del mes">
   <img src="docs/screenshots/gastos.png" width="200" alt="Registro de gastos">
 </p>
 <p align="center">
   <img src="docs/screenshots/metas-ahorro.png" width="200" alt="Metas de ahorro">
-  <img src="docs/screenshots/presupuesto.png" width="200" alt="Presupuesto inteligente 50/30/20">
-  <img src="docs/screenshots/asesor.png" width="200" alt="Recomendaciones del asesor financiero">
+  <img src="docs/screenshots/presupuesto.png" width="200" alt="Presupuesto 50/30/20">
+  <img src="docs/screenshots/asesor.png" width="200" alt="Análisis del mes con recomendaciones">
 </p>
 
 ## Funcionalidades
 
-- **Cuentas de usuario**: registro e inicio de sesión. Las contraseñas se guardan con hash PBKDF2-HMAC-SHA256 y sal aleatoria, nunca en texto plano. Opción para recordar el correo en el dispositivo (almacenamiento seguro).
-- **Ingresos mensuales**: ingreso bruto y deducciones; la app calcula el ingreso neto. Se pueden editar y eliminar.
-- **Gastos**: registro por categoría (alimentación, vivienda, transporte, salud…), descripción, valor y fecha, con historial editable.
-- **Metas de ahorro**: crear metas con monto objetivo y fecha límite, registrar aportes y ver el porcentaje de avance.
-- **Panel principal**: gráfico de barras de ingresos frente a gastos, gráfico circular por categoría y progreso de ahorro (con `fl_chart`).
-- **Presupuesto inteligente**: compara los gastos del mes con la regla 50/30/20 (necesidades, deseos y ahorro) y avisa cuando se supera un límite.
-- **Asesor financiero**: resume el mes y genera recomendaciones según el porcentaje de gasto, el dinero disponible y las metas.
-- **Campos de dinero con formato**: separadores de miles automáticos mientras se escribe.
+- **Cuentas de usuario**: registro con confirmación de contraseña (mínimo 8 caracteres con letras y números) e inicio de sesión. Las contraseñas se guardan con PBKDF2-HMAC-SHA256 y sal aleatoria, y tras 5 intentos fallidos hay una espera creciente. La sesión se recuerda 30 días en el dispositivo si el usuario lo pide.
+- **Mes a mes**: un selector «‹ Diciembre 2026 ›» permite revisar cualquier mes anterior en el inicio, los gastos, los ingresos y el análisis.
+- **Ingresos**: varios ingresos por mes (salario, trabajos extra…), con deducciones opcionales y cálculo del ingreso neto.
+- **Gastos**: registro por categoría, descripción, valor y fecha (no se permiten fechas futuras), con filtro por categoría, edición y borrado.
+- **Metas de ahorro**: aportes y retiros con fecha e historial; cada movimiento se puede eliminar. Lo ahorrado en el mes se descuenta del dinero disponible.
+- **Análisis**: recomendaciones según los números del mes y presupuesto 50/30/20. Cada categoría pertenece a necesidades o deseos.
+- **Mi perfil**: exportar un respaldo CSV (se abre en Excel), cambiar la contraseña, cerrar sesión y borrar la cuenta con todos sus datos.
+- **Formato colombiano**: montos como `$ 4.050.000`, fechas y calendario en español.
+- **Diseño adaptable**: barra de navegación inferior en el teléfono y lateral en pantallas anchas, con el contenido centrado.
 
 ## Tecnologías
 
 | Área | Herramientas |
 | --- | --- |
-| Lenguaje y framework | Dart, Flutter (Material 3) |
+| Lenguaje y framework | Dart, Flutter (Material 3), `intl` para el formato en español |
 | Base de datos | SQLite con `sqflite` (móvil y escritorio) y `sqflite_common_ffi_web` (web, con WebAssembly) |
-| Seguridad | `crypto` (PBKDF2-HMAC-SHA256), `flutter_secure_storage` |
+| Seguridad | PBKDF2-HMAC-SHA256 (Web Crypto en el navegador, `crypto` en otras plataformas), `flutter_secure_storage` |
 | Gráficos | `fl_chart` |
-| Calidad | `flutter_test` (pruebas de servicios y widgets), `flutter_lints` |
+| Calidad | `flutter_test` (servicios, widgets y flujo completo), `flutter_lints`, GitHub Actions |
 
 ## Estructura del proyecto
 
 ```text
 lib/
-├── main.dart              # Punto de entrada y tema de la app
-├── database/              # Creación y conexión de la base de datos SQLite
-├── services/              # Lógica de negocio: auth, ingresos, gastos, metas, presupuesto, asesor
-├── screens/               # Pantallas (login, panel, ingresos, gastos, metas, presupuesto, asesor)
-├── widgets/               # Componentes reutilizables (tarjetas, formato de moneda…)
-└── utils/                 # Utilidades (mensajes de error)
-test/                      # Pruebas unitarias y de widgets
+├── main.dart              # Punto de entrada: idioma, tema y recuperación de la sesión
+├── database/              # Base de datos SQLite y sus migraciones numeradas
+├── models/                # Usuario, ingreso, gasto, meta, aporte, categoría y resumen del mes
+├── services/              # Lógica: cuentas, sesión, ingresos, gastos, metas, resumen y respaldo
+├── state/                 # Estado compartido (usuario y mes seleccionado)
+├── screens/               # Inicio de sesión, pestañas (inicio, gastos, ingresos, metas, análisis) y perfil
+├── widgets/               # Formularios, gráficos y componentes reutilizables
+├── theme/                 # Colores y tema de la app
+└── utils/                 # Formato de dinero y fechas, mensajes de error, descarga de archivos
+test/                      # Pruebas de servicios, formato, widgets y del flujo completo
 ```
 
 La app separa la **interfaz** (`screens/`, `widgets/`) de la **lógica y el acceso a datos** (`services/`, `database/`), lo que permite probar los servicios sin abrir la interfaz.
@@ -84,6 +88,19 @@ flutter build web
 
 Los archivos quedan en `build/web/` y se pueden publicar en cualquier hosting estático (GitHub Pages, Netlify, Firebase Hosting…).
 
+### Publicar en Android
+
+La versión de Android se firma con la clave de desarrollo, salvo que exista el archivo `android/key.properties` (no se sube al repositorio):
+
+```properties
+storePassword=tu-clave
+keyPassword=tu-clave
+keyAlias=upload
+storeFile=/ruta/a/upload-keystore.jks
+```
+
+La [guía de Flutter](https://docs.flutter.dev/deployment/android#sign-the-app) explica cómo crear el archivo `.jks`. El identificador de la app es `co.nuevodia.app`.
+
 ## Pruebas
 
 ```bash
@@ -91,13 +108,13 @@ flutter test      # pruebas unitarias y de widgets
 flutter analyze   # análisis estático
 ```
 
-Las pruebas usan una base de datos SQLite en memoria, así que no tocan los datos reales.
+Las pruebas usan una base de datos SQLite en memoria, así que no tocan los datos reales. En cada pull request, GitHub Actions revisa el formato, ejecuta el análisis y las pruebas, y compila la versión web.
 
 ## Próximos pasos
 
-- Exportar los movimientos a CSV o PDF.
-- Mostrar el histórico de varios meses en los gráficos.
-- Sincronización opcional en la nube para usar la misma cuenta en varios dispositivos.
+- Mostrar la evolución de varios meses en un mismo gráfico.
+- Categorías creadas por el usuario.
+- Sincronización opcional en la nube para usar la misma cuenta en varios dispositivos y recuperar la contraseña por correo.
 
 ## Autor
 

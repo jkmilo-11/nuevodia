@@ -1,12 +1,12 @@
 {
-    "name": "NuevoDia 🌞",
-    "short_name": "NuevoDia 🌞",
+    "name": "NuevoDia",
+    "short_name": "NuevoDia",
     "start_url": ".",
     "display": "standalone",
-    "background_color": "#0175C2",
-    "theme_color": "#0175C2",
-    "description": "A new Flutter project.",
-    "orientation": "portrait-primary",
+    "background_color": "#F5F7FA",
+    "theme_color": "#168B70",
+    "description": "Organiza tus ingresos, gastos y metas de ahorro. Tus datos se quedan en tu dispositivo.",
+    "orientation": "any",
     "prefer_related_applications": false,
     "icons": [
         {
@@ -31,5 +31,6 @@
             "type": "image/png",
             "purpose": "maskable"
         }
-    ]
+    ],
+    "lang": "es-CO"
 }
