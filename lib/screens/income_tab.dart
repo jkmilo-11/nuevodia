@@ -26,18 +26,19 @@ class _IncomeTabState extends State<IncomeTab>
   @override
   Future<void> reload() async {
     final app = AppScope.read(context);
+    final key = loadKey;
     try {
       final incomes = await IncomeService().getIncomes(
         app.currentUser.id,
         month: monthKey(app.month),
       );
-      if (!mounted) return;
+      if (!mounted || key != loadKey) return;
       setState(() {
         _incomes = incomes;
         _error = null;
       });
     } catch (e) {
-      if (mounted) setState(() => _error = friendlyError(e));
+      if (mounted && key == loadKey) setState(() => _error = friendlyError(e));
     }
   }
 

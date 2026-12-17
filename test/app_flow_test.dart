@@ -74,6 +74,11 @@ void main() {
     await tester.tap(find.text('Guardar ingreso'));
     await settle(tester);
     expect(find.text('\$ 2.000.000'), findsWidgets);
+
+    // El botón atrás del teléfono vuelve a Inicio en vez de cerrar la app.
+    await tester.binding.handlePopRoute();
+    await settle(tester);
+    expect(find.text('¡Hola, Ana!'), findsOneWidget);
     // Gasto desde el inicio.
     await tester.tap(find.widgetWithText(NavigationDestination, 'Inicio'));
     await settle(tester);
@@ -91,6 +96,18 @@ void main() {
     await settle(tester);
 
     expect(find.text('\$ 1.950.000'), findsOneWidget); // Disponible.
+
+    // Tocar un gasto reciente lo abre para editarlo.
+    await tester.scrollUntilVisible(
+      find.text('Mercado'),
+      300,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.tap(find.text('Mercado'));
+    await settle(tester);
+    expect(find.text('Editar gasto'), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await settle(tester);
 
     await tester.tap(find.widgetWithText(NavigationDestination, 'Gastos'));
     await settle(tester);

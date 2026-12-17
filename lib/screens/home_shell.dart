@@ -42,6 +42,26 @@ class _Destination {
 class _HomeShellState extends State<HomeShell> {
   int _index = 0;
 
+  /// Al volver a la app (por ejemplo, desde otra app del teléfono) se
+  /// revisa si empezó un mes nuevo.
+  late final AppLifecycleListener _lifecycle;
+
+  @override
+  void initState() {
+    super.initState();
+    _lifecycle = AppLifecycleListener(
+      onResume: () {
+        if (mounted) AppScope.read(context).checkMonthChange();
+      },
+    );
+  }
+
+  @override
+  void dispose() {
+    _lifecycle.dispose();
+    super.dispose();
+  }
+
   static const _destinations = [
     _Destination('Inicio', Icons.home_outlined, Icons.home, 'NuevoDia'),
     _Destination(
@@ -73,7 +93,21 @@ class _HomeShellState extends State<HomeShell> {
 
   void _goTo(int index) => setState(() => _index = index);
 
+  /// Evita que un doble toque en el botón flotante abra dos formularios
+  /// (y se guarde dos veces lo mismo).
+  bool _adding = false;
+
   Future<void> _add() async {
+    if (_adding) return;
+    _adding = true;
+    try {
+      await _openAddForm();
+    } finally {
+      _adding = false;
+    }
+  }
+
+  Future<void> _openAddForm() async {
     final app = AppScope.read(context);
     final Widget form = switch (_index) {
       2 => IncomeForm(initialMonth: app.month),
@@ -133,70 +167,78 @@ class _HomeShellState extends State<HomeShell> {
       ],
     );
 
-    return Scaffold(
-      appBar: AppBar(
-        title: Semantics(
-          label: destination.title,
-          child: Text(destination.title),
-        ),
-        actions: [
-          IconButton(
-            tooltip: 'Mi perfil',
-            onPressed: () => Navigator.push(
-              context,
-              MaterialPageRoute(builder: (_) => const ProfileScreen()),
-            ),
-            icon: CircleAvatar(
-              radius: 15,
-              backgroundColor: Colors.white,
-              child: Text(
-                user.name.characters.first.toUpperCase(),
-                style: const TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.bold,
+    // Botón "atrás" de Android (o gesto atrás): desde otra pestaña vuelve a
+    // Inicio en lugar de cerrar la app de golpe.
+    return PopScope(
+      canPop: _index == 0,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _goTo(0);
+      },
+      child: Scaffold(
+        appBar: AppBar(
+          title: Semantics(
+            label: destination.title,
+            child: Text(destination.title),
+          ),
+          actions: [
+            IconButton(
+              tooltip: 'Mi perfil',
+              onPressed: () => Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => const ProfileScreen()),
+              ),
+              icon: CircleAvatar(
+                radius: 15,
+                backgroundColor: Colors.white,
+                child: Text(
+                  user.name.characters.first.toUpperCase(),
+                  style: const TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.bold,
+                  ),
                 ),
               ),
             ),
-          ),
-          const SizedBox(width: 8),
-        ],
-      ),
-      body: wide
-          ? Row(
-              children: [
-                NavigationRail(
-                  selectedIndex: _index,
-                  onDestinationSelected: _goTo,
-                  labelType: NavigationRailLabelType.all,
-                  destinations: [
-                    for (final d in _destinations)
-                      NavigationRailDestination(
-                        icon: Icon(d.icon),
-                        selectedIcon: Icon(d.selectedIcon),
-                        label: Text(d.label),
-                      ),
-                  ],
-                ),
-                const VerticalDivider(width: 1),
-                Expanded(child: body),
-              ],
-            )
-          : body,
-      floatingActionButton: _fab(),
-      bottomNavigationBar: wide
-          ? null
-          : NavigationBar(
-              selectedIndex: _index,
-              onDestinationSelected: _goTo,
-              destinations: [
-                for (final d in _destinations)
-                  NavigationDestination(
-                    icon: Icon(d.icon),
-                    selectedIcon: Icon(d.selectedIcon),
-                    label: d.label,
+            const SizedBox(width: 8),
+          ],
+        ),
+        body: wide
+            ? Row(
+                children: [
+                  NavigationRail(
+                    selectedIndex: _index,
+                    onDestinationSelected: _goTo,
+                    labelType: NavigationRailLabelType.all,
+                    destinations: [
+                      for (final d in _destinations)
+                        NavigationRailDestination(
+                          icon: Icon(d.icon),
+                          selectedIcon: Icon(d.selectedIcon),
+                          label: Text(d.label),
+                        ),
+                    ],
                   ),
-              ],
-            ),
+                  const VerticalDivider(width: 1),
+                  Expanded(child: body),
+                ],
+              )
+            : body,
+        floatingActionButton: _fab(),
+        bottomNavigationBar: wide
+            ? null
+            : NavigationBar(
+                selectedIndex: _index,
+                onDestinationSelected: _goTo,
+                destinations: [
+                  for (final d in _destinations)
+                    NavigationDestination(
+                      icon: Icon(d.icon),
+                      selectedIcon: Icon(d.selectedIcon),
+                      label: d.label,
+                    ),
+                ],
+              ),
+      ),
     );
   }
 }

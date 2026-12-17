@@ -7,8 +7,17 @@ import '../utils/dates.dart';
 /// viendo y un contador que cambia cada vez que se guardan datos, para que
 /// todas las pantallas se actualicen solas.
 class AppState extends ChangeNotifier {
+  AppState({DateTime Function()? clock}) : _clock = clock ?? DateTime.now {
+    _currentMonth = startOfMonth(_clock());
+    _month = _currentMonth;
+  }
+
+  /// Reloj inyectable para poder probar el cambio de mes.
+  final DateTime Function() _clock;
+
   AppUser? _user;
-  DateTime _month = startOfMonth(DateTime.now());
+  late DateTime _month;
+  late DateTime _currentMonth;
   int _revision = 0;
 
   AppUser? get user => _user;
@@ -16,12 +25,26 @@ class AppState extends ChangeNotifier {
   DateTime get month => _month;
   int get revision => _revision;
 
-  bool get isViewingCurrentMonth => _month == startOfMonth(DateTime.now());
+  bool get isViewingCurrentMonth => _month == startOfMonth(_clock());
 
   void signIn(AppUser user) {
     _user = user;
-    _month = startOfMonth(DateTime.now());
+    _currentMonth = startOfMonth(_clock());
+    _month = _currentMonth;
     notifyListeners();
+  }
+
+  /// En el teléfono la app puede quedar abierta en segundo plano durante
+  /// días. Si al volver ya empezó otro mes y se estaba viendo el mes en
+  /// curso, se pasa al mes nuevo (si se estaba viendo un mes pasado, se
+  /// respeta). Devuelve `true` si cambió el mes en curso.
+  bool checkMonthChange() {
+    final current = startOfMonth(_clock());
+    if (current == _currentMonth) return false;
+    if (_month == _currentMonth) _month = current;
+    _currentMonth = current;
+    notifyListeners();
+    return true;
   }
 
   void signOut() {
@@ -60,6 +83,11 @@ class AppScope extends InheritedNotifier<AppState> {
 /// cambia el usuario, el mes o se guardan datos.
 mixin ReloadOnAppChange<T extends StatefulWidget> on State<T> {
   Object? _loadedKey;
+
+  /// Identifica la carga en curso (usuario, mes y revisión). Una carga que
+  /// termina cuando ya empezó otra más nueva (por ejemplo, tras cambiar de
+  /// mes) no debe pisar los datos: compara su clave con esta antes de usarlos.
+  Object? get loadKey => _loadedKey;
 
   /// Carga los datos. Se llama la primera vez y en cada cambio.
   Future<void> reload();

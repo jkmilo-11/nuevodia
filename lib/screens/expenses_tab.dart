@@ -28,18 +28,19 @@ class _ExpensesTabState extends State<ExpensesTab>
   @override
   Future<void> reload() async {
     final app = AppScope.read(context);
+    final key = loadKey;
     try {
       final expenses = await ExpenseService().getExpenses(
         app.currentUser.id,
         app.month,
       );
-      if (!mounted) return;
+      if (!mounted || key != loadKey) return;
       setState(() {
         _expenses = expenses;
         _error = null;
       });
     } catch (e) {
-      if (mounted) setState(() => _error = friendlyError(e));
+      if (mounted && key == loadKey) setState(() => _error = friendlyError(e));
     }
   }
 

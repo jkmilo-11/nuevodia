@@ -12,6 +12,7 @@ import '../utils/error_message.dart';
 import '../utils/money.dart';
 import '../widgets/common.dart';
 import '../widgets/financial_charts.dart';
+import '../widgets/forms/expense_form.dart';
 import 'home_shell.dart';
 
 class DashboardTab extends StatefulWidget {
@@ -33,20 +34,30 @@ class _DashboardTabState extends State<DashboardTab>
   @override
   Future<void> reload() async {
     final app = AppScope.read(context);
+    final key = loadKey;
     try {
       final results = await Future.wait([
         SummaryService().getMonthlySummary(app.currentUser.id, app.month),
         ExpenseService().getExpenses(app.currentUser.id, app.month),
       ]);
-      if (!mounted) return;
+      if (!mounted || key != loadKey) return;
       setState(() {
         _summary = results[0] as MonthlySummary;
         _recent = (results[1] as List<Expense>).take(5).toList();
         _error = null;
       });
     } catch (e) {
-      if (mounted) setState(() => _error = friendlyError(e));
+      if (mounted && key == loadKey) setState(() => _error = friendlyError(e));
     }
+  }
+
+  /// Tocar un gasto reciente lo abre para corregirlo, igual que en Gastos.
+  Future<void> _editExpense(Expense expense) async {
+    final saved = await showFormSheet<bool>(
+      context,
+      ExpenseForm(expense: expense),
+    );
+    if (saved == true && mounted) showAppMessage(context, 'Gasto actualizado.');
   }
 
   @override
@@ -156,6 +167,7 @@ class _DashboardTabState extends State<DashboardTab>
                         fontSize: 15,
                       ),
                     ),
+                    onTap: () => _editExpense(expense),
                   ),
               ],
             ),

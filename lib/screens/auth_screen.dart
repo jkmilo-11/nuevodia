@@ -263,6 +263,8 @@ class _AuthScreenState extends State<AuthScreen> {
                                   controller: _emailController,
                                   enabled: !busy,
                                   keyboardType: TextInputType.emailAddress,
+                                  autocorrect: false,
+                                  enableSuggestions: false,
                                   textInputAction: TextInputAction.next,
                                   autofillHints: const [AutofillHints.email],
                                   decoration: const InputDecoration(

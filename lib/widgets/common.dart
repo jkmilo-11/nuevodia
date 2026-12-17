@@ -491,7 +491,14 @@ Future<T?> showFormSheet<T>(BuildContext context, Widget form) {
     showDragHandle: true,
     constraints: const BoxConstraints(maxWidth: 560),
     builder: (context) => Padding(
-      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+      // Deja espacio para el teclado y, cuando está cerrado, para la barra
+      // de gestos del teléfono (con el teclado abierto esa barra ya queda
+      // tapada y `paddingOf` la reporta en cero).
+      padding: EdgeInsets.only(
+        bottom:
+            MediaQuery.viewInsetsOf(context).bottom +
+            MediaQuery.paddingOf(context).bottom,
+      ),
       child: SingleChildScrollView(
         padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
         child: form,
