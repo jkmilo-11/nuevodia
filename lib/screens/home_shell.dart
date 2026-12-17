@@ -93,7 +93,21 @@ class _HomeShellState extends State<HomeShell> {
 
   void _goTo(int index) => setState(() => _index = index);
 
+  /// Evita que un doble toque en el botón flotante abra dos formularios
+  /// (y se guarde dos veces lo mismo).
+  bool _adding = false;
+
   Future<void> _add() async {
+    if (_adding) return;
+    _adding = true;
+    try {
+      await _openAddForm();
+    } finally {
+      _adding = false;
+    }
+  }
+
+  Future<void> _openAddForm() async {
     final app = AppScope.read(context);
     final Widget form = switch (_index) {
       2 => IncomeForm(initialMonth: app.month),

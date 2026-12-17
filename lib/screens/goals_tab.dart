@@ -25,15 +25,16 @@ class _GoalsTabState extends State<GoalsTab> with ReloadOnAppChange<GoalsTab> {
   @override
   Future<void> reload() async {
     final app = AppScope.read(context);
+    final key = loadKey;
     try {
       final goals = await SavingsGoalService().getGoals(app.currentUser.id);
-      if (!mounted) return;
+      if (!mounted || key != loadKey) return;
       setState(() {
         _goals = goals;
         _error = null;
       });
     } catch (e) {
-      if (mounted) setState(() => _error = friendlyError(e));
+      if (mounted && key == loadKey) setState(() => _error = friendlyError(e));
     }
   }
 
@@ -221,6 +222,7 @@ class _GoalDetailScreenState extends State<GoalDetailScreen>
   Future<void> reload() async {
     if (_deleted) return;
     final app = AppScope.read(context);
+    final key = loadKey;
     final service = SavingsGoalService();
     try {
       final goal = await service.getGoal(app.currentUser.id, widget.goalId);
@@ -228,14 +230,14 @@ class _GoalDetailScreenState extends State<GoalDetailScreen>
         app.currentUser.id,
         widget.goalId,
       );
-      if (!mounted) return;
+      if (!mounted || key != loadKey) return;
       setState(() {
         _goal = goal;
         _movements = movements;
         _error = null;
       });
     } catch (e) {
-      if (mounted) setState(() => _error = friendlyError(e));
+      if (mounted && key == loadKey) setState(() => _error = friendlyError(e));
     }
   }
 

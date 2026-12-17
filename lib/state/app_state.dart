@@ -84,6 +84,11 @@ class AppScope extends InheritedNotifier<AppState> {
 mixin ReloadOnAppChange<T extends StatefulWidget> on State<T> {
   Object? _loadedKey;
 
+  /// Identifica la carga en curso (usuario, mes y revisión). Una carga que
+  /// termina cuando ya empezó otra más nueva (por ejemplo, tras cambiar de
+  /// mes) no debe pisar los datos: compara su clave con esta antes de usarlos.
+  Object? get loadKey => _loadedKey;
+
   /// Carga los datos. Se llama la primera vez y en cada cambio.
   Future<void> reload();
 

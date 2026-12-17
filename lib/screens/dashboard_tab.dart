@@ -34,19 +34,20 @@ class _DashboardTabState extends State<DashboardTab>
   @override
   Future<void> reload() async {
     final app = AppScope.read(context);
+    final key = loadKey;
     try {
       final results = await Future.wait([
         SummaryService().getMonthlySummary(app.currentUser.id, app.month),
         ExpenseService().getExpenses(app.currentUser.id, app.month),
       ]);
-      if (!mounted) return;
+      if (!mounted || key != loadKey) return;
       setState(() {
         _summary = results[0] as MonthlySummary;
         _recent = (results[1] as List<Expense>).take(5).toList();
         _error = null;
       });
     } catch (e) {
-      if (mounted) setState(() => _error = friendlyError(e));
+      if (mounted && key == loadKey) setState(() => _error = friendlyError(e));
     }
   }
 
