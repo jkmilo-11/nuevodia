@@ -63,37 +63,41 @@ class _IncomeFormState extends State<IncomeForm> {
   double get _deductionsValue => parseCurrencyText(_deductions.text) ?? 0;
 
   Future<void> _submit() async {
+    // El teclado (Enter/Listo) puede enviar aunque el botón esté desactivado,
+    // y la consulta de abajo deja un momento en que un doble toque
+    // guardaría el ingreso dos veces.
+    if (_saving) return;
     if (!_formKey.currentState!.validate()) return;
     final app = AppScope.read(context);
     final service = IncomeService();
     final month = monthKey(_month);
-
-    // Si el mes ya tiene ingresos, se confirma que este es uno adicional.
-    if (widget.income == null) {
-      final existing = await service.getMonthNetTotal(
-        app.currentUser.id,
-        month,
-      );
-      if (!mounted) return;
-      if (existing > 0) {
-        final confirmed = await confirmAction(
-          context,
-          title: 'Este mes ya tiene ingresos',
-          message:
-              'Ya registraste ${formatMoney(existing)} netos en '
-              '${monthLabel(_month)}. Este ingreso se sumará como uno '
-              'adicional; el anterior no cambia.',
-          confirmLabel: 'Agregar ingreso',
-        );
-        if (!confirmed || !mounted) return;
-      }
-    }
-
     setState(() {
       _saving = true;
       _error = null;
     });
+
     try {
+      // Si el mes ya tiene ingresos, se confirma que este es uno adicional.
+      if (widget.income == null) {
+        final existing = await service.getMonthNetTotal(
+          app.currentUser.id,
+          month,
+        );
+        if (!mounted) return;
+        if (existing > 0) {
+          final confirmed = await confirmAction(
+            context,
+            title: 'Este mes ya tiene ingresos',
+            message:
+                'Ya registraste ${formatMoney(existing)} netos en '
+                '${monthLabel(_month)}. Este ingreso se sumará como uno '
+                'adicional; el anterior no cambia.',
+            confirmLabel: 'Agregar ingreso',
+          );
+          if (!confirmed || !mounted) return;
+        }
+      }
+
       final income = widget.income;
       if (income == null) {
         await service.saveIncome(

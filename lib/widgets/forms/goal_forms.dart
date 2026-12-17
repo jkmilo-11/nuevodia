@@ -42,6 +42,8 @@ class _GoalFormState extends State<GoalForm> {
   }
 
   Future<void> _submit() async {
+    // El teclado (Enter/Listo) puede enviar aunque el botón esté desactivado.
+    if (_saving) return;
     if (!_formKey.currentState!.validate()) return;
     setState(() {
       _saving = true;
@@ -157,6 +159,8 @@ class _SavingsMovementFormState extends State<SavingsMovementForm> {
       widget.withdrawal ? widget.goal.savedAmount : widget.goal.remaining;
 
   Future<void> _submit() async {
+    // El teclado (Enter/Listo) puede enviar aunque el botón esté desactivado.
+    if (_saving) return;
     if (!_formKey.currentState!.validate()) return;
     setState(() {
       _saving = true;

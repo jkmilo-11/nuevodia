@@ -87,6 +87,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   controller: controllers.single,
                   obscureText: true,
                   autofocus: true,
+                  autofillHints: const [AutofillHints.password],
                   onSubmitted: (_) => confirm(),
                   decoration: const InputDecoration(
                     labelText: 'Escribe tu contraseña para confirmar',
@@ -246,6 +247,8 @@ class _ChangePasswordFormState extends State<ChangePasswordForm> {
   }
 
   Future<void> _submit() async {
+    // El teclado (Enter/Listo) puede enviar aunque el botón esté desactivado.
+    if (_saving) return;
     if (!_formKey.currentState!.validate()) return;
     setState(() {
       _saving = true;
@@ -281,6 +284,7 @@ class _ChangePasswordFormState extends State<ChangePasswordForm> {
           obscureText: true,
           autofocus: true,
           textInputAction: TextInputAction.next,
+          autofillHints: const [AutofillHints.password],
           decoration: const InputDecoration(labelText: 'Contraseña actual'),
           validator: (v) =>
               (v ?? '').isEmpty ? 'Escribe tu contraseña actual.' : null,
@@ -289,6 +293,7 @@ class _ChangePasswordFormState extends State<ChangePasswordForm> {
           controller: _new,
           obscureText: true,
           textInputAction: TextInputAction.next,
+          autofillHints: const [AutofillHints.newPassword],
           decoration: const InputDecoration(
             labelText: 'Contraseña nueva',
             helperText: 'Mínimo 8 caracteres, con letras y números.',
@@ -300,6 +305,7 @@ class _ChangePasswordFormState extends State<ChangePasswordForm> {
           obscureText: true,
           textInputAction: TextInputAction.done,
           onFieldSubmitted: (_) => _submit(),
+          autofillHints: const [AutofillHints.newPassword],
           decoration: const InputDecoration(
             labelText: 'Repite la contraseña nueva',
           ),

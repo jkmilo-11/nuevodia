@@ -109,7 +109,9 @@ class GoalCard extends StatelessWidget {
     } else if (daysLeft == 0) {
       when = 'La fecha objetivo es hoy';
     } else {
-      when = 'Faltan $daysLeft días (${formatDate(goal.targetDate)})';
+      when = daysLeft == 1
+          ? 'Falta 1 día (${formatDate(goal.targetDate)})'
+          : 'Faltan $daysLeft días (${formatDate(goal.targetDate)})';
     }
 
     return Card(

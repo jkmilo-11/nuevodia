@@ -12,6 +12,7 @@ import '../utils/error_message.dart';
 import '../utils/money.dart';
 import '../widgets/common.dart';
 import '../widgets/financial_charts.dart';
+import '../widgets/forms/expense_form.dart';
 import 'home_shell.dart';
 
 class DashboardTab extends StatefulWidget {
@@ -47,6 +48,15 @@ class _DashboardTabState extends State<DashboardTab>
     } catch (e) {
       if (mounted) setState(() => _error = friendlyError(e));
     }
+  }
+
+  /// Tocar un gasto reciente lo abre para corregirlo, igual que en Gastos.
+  Future<void> _editExpense(Expense expense) async {
+    final saved = await showFormSheet<bool>(
+      context,
+      ExpenseForm(expense: expense),
+    );
+    if (saved == true && mounted) showAppMessage(context, 'Gasto actualizado.');
   }
 
   @override
@@ -156,6 +166,7 @@ class _DashboardTabState extends State<DashboardTab>
                         fontSize: 15,
                       ),
                     ),
+                    onTap: () => _editExpense(expense),
                   ),
               ],
             ),

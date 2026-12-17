@@ -56,6 +56,8 @@ class _ExpenseFormState extends State<ExpenseForm> {
   }
 
   Future<void> _submit() async {
+    // El teclado (Enter/Listo) puede enviar aunque el botón esté desactivado.
+    if (_saving) return;
     if (!_formKey.currentState!.validate()) return;
     setState(() {
       _saving = true;
