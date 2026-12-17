@@ -8,7 +8,7 @@ class DatabaseHelper {
 
   /// Versión actual del esquema. Cada cambio de tablas suma 1 y agrega su
   /// paso en [_migrations].
-  static const int schemaVersion = 3;
+  static const int schemaVersion = 4;
 
   /// Ruta de la base de datos. Las pruebas la cambian por una en memoria.
   @visibleForTesting
@@ -64,7 +64,58 @@ class DatabaseHelper {
   static final Map<int, Future<void> Function(Database)> _migrations = {
     2: _migrateToVersion2,
     3: _migrateToVersion3,
+    4: _migrateToVersion4,
   };
+
+  /// Tablas con datos de la cuenta que se guardan cifrados en la columna
+  /// `data`. El valor también es el contexto del cifrado.
+  static const List<String> encryptedTables = [
+    'monthly_income',
+    'movements',
+    'savings_goals',
+    'savings_contributions',
+  ];
+
+  /// Versión 4: datos cifrados por cuenta, sesiones con token e intentos
+  /// fallidos de inicio de sesión que sobreviven a una recarga.
+  ///
+  /// - `users.data_key`: clave de datos de la cuenta, envuelta con una clave
+  ///   derivada de la contraseña. `users.profile`: el nombre, cifrado.
+  /// - `data` en cada tabla de [encryptedTables]: montos, descripciones,
+  ///   categorías y títulos, cifrados con la clave de la cuenta. Las
+  ///   columnas antiguas quedan con valores vacíos (0 o '') una vez que la
+  ///   cuenta se migra, lo que ocurre en su siguiente inicio de sesión
+  ///   (solo entonces se conoce la contraseña). En claro quedan solo las
+  ///   fechas, el mes y el tipo de movimiento, que se usan para filtrar.
+  /// - `sessions`: sesiones recordadas. Se guarda el hash del token y la
+  ///   clave de datos envuelta con una clave derivada del token, que solo
+  ///   conoce el dispositivo.
+  static Future<void> _migrateToVersion4(Database db) async {
+    await db.execute('ALTER TABLE users ADD COLUMN data_key BLOB');
+    await db.execute('ALTER TABLE users ADD COLUMN profile BLOB');
+    for (final table in encryptedTables) {
+      await db.execute('ALTER TABLE $table ADD COLUMN data BLOB');
+    }
+    await db.execute('''
+      CREATE TABLE sessions (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        user_id INTEGER NOT NULL,
+        token_hash TEXT NOT NULL UNIQUE,
+        wrapped_key BLOB NOT NULL,
+        created_at TEXT NOT NULL,
+        expires_at TEXT NOT NULL,
+        FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
+      )
+    ''');
+    await db.execute('CREATE INDEX idx_sessions_user ON sessions(user_id)');
+    await db.execute('''
+      CREATE TABLE login_attempts (
+        email TEXT PRIMARY KEY,
+        failures INTEGER NOT NULL,
+        locked_until TEXT
+      )
+    ''');
+  }
 
   /// Versión 3: historial de aportes y retiros de las metas de ahorro, e
   /// índices para que las consultas por usuario y fecha no recorran toda

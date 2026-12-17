@@ -13,14 +13,6 @@ class SavingsGoal {
   final double savedAmount;
   final DateTime targetDate;
 
-  factory SavingsGoal.fromMap(Map<String, Object?> map) => SavingsGoal(
-    id: map['id'] as int,
-    title: map['title'] as String,
-    targetAmount: (map['target_amount'] as num).toDouble(),
-    savedAmount: (map['saved_amount'] as num).toDouble(),
-    targetDate: DateTime.parse(map['target_date'] as String),
-  );
-
   double get remaining =>
       (targetAmount - savedAmount).clamp(0, double.infinity).toDouble();
 
@@ -46,12 +38,4 @@ class SavingsContribution {
   final DateTime date;
 
   bool get isWithdrawal => amount < 0;
-
-  factory SavingsContribution.fromMap(Map<String, Object?> map) =>
-      SavingsContribution(
-        id: map['id'] as int,
-        goalId: map['goal_id'] as int,
-        amount: (map['amount'] as num).toDouble(),
-        date: DateTime.parse(map['date'] as String),
-      );
 }

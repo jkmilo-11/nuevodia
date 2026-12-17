@@ -1,11 +1,32 @@
 import '../database/database_helper.dart';
 import '../models/income.dart';
+import '../utils/app_exception.dart';
+import '../utils/input_limits.dart';
+import 'crypto/data_vault.dart';
 
+/// Ingresos. Descripción y valores se guardan cifrados en `data`; en claro
+/// queda solo el mes, para filtrar.
 class IncomeService {
   final DatabaseHelper _helper = DatabaseHelper.instance;
 
-  void _validate(double grossIncome, double deductions) {
-    if (grossIncome <= 0 || deductions < 0) {
+  static const String _table = 'monthly_income';
+
+  void _validate(
+    String month,
+    String description,
+    double grossIncome,
+    double deductions,
+  ) {
+    InputLimits.checkMonth(month);
+    InputLimits.check(
+      description.trim(),
+      InputLimits.description,
+      'La descripción',
+    );
+    if (grossIncome <= 0 ||
+        deductions < 0 ||
+        !grossIncome.isFinite ||
+        !deductions.isFinite) {
       throw ArgumentError('Los valores ingresados no son válidos.');
     }
 
@@ -16,6 +37,26 @@ class IncomeService {
     }
   }
 
+  Map<String, Object?> _row(
+    int userId,
+    String month,
+    String description,
+    double grossIncome,
+    double deductions,
+  ) => {
+    'month': month,
+    'description': '',
+    'gross_income': 0,
+    'deductions': 0,
+    'net_income': 0,
+    'data': DataVault.cipherFor(userId).encryptJson({
+      'description': description.trim(),
+      'gross_income': grossIncome,
+      'deductions': deductions,
+      'net_income': grossIncome - deductions,
+    }, _table),
+  };
+
   /// Registra un ingreso. Un mismo mes puede tener varios ingresos
   /// (salario, trabajos extra...); nunca se reemplaza uno existente.
   Future<int> saveIncome({
@@ -25,16 +66,12 @@ class IncomeService {
     required double deductions,
     String description = '',
   }) async {
-    _validate(grossIncome, deductions);
+    _validate(month, description, grossIncome, deductions);
     final db = await _helper.database;
 
-    return db.insert('monthly_income', {
+    return db.insert(_table, {
       'user_id': userId,
-      'month': month,
-      'description': description.trim(),
-      'gross_income': grossIncome,
-      'deductions': deductions,
-      'net_income': grossIncome - deductions,
+      ..._row(userId, month, description, grossIncome, deductions),
     });
   }
 
@@ -46,24 +83,18 @@ class IncomeService {
     required double deductions,
     String description = '',
   }) async {
-    _validate(grossIncome, deductions);
+    _validate(month, description, grossIncome, deductions);
     final db = await _helper.database;
 
     final updated = await db.update(
-      'monthly_income',
-      {
-        'month': month,
-        'description': description.trim(),
-        'gross_income': grossIncome,
-        'deductions': deductions,
-        'net_income': grossIncome - deductions,
-      },
+      _table,
+      _row(userId, month, description, grossIncome, deductions),
       where: 'id = ? AND user_id = ?',
       whereArgs: [incomeId, userId],
     );
 
     if (updated == 0) {
-      throw Exception('No se encontró este ingreso.');
+      throw const AppException('No se encontró este ingreso.');
     }
   }
 
@@ -73,14 +104,28 @@ class IncomeService {
   }) async {
     final db = await _helper.database;
     final deleted = await db.delete(
-      'monthly_income',
+      _table,
       where: 'id = ? AND user_id = ?',
       whereArgs: [incomeId, userId],
     );
 
     if (deleted == 0) {
-      throw Exception('No se encontró este ingreso.');
+      throw const AppException('No se encontró este ingreso.');
     }
+  }
+
+  /// Descifra una fila de `monthly_income`.
+  static Income decode(int userId, Map<String, Object?> row) {
+    final data = DataVault.cipherFor(userId).decryptJson(row['data'], _table);
+    double number(String key) => (data[key] as num).toDouble();
+    return Income(
+      id: row['id'] as int,
+      month: row['month'] as String,
+      description: (data['description'] as String?) ?? '',
+      grossIncome: number('gross_income'),
+      deductions: number('deductions'),
+      netIncome: number('net_income'),
+    );
   }
 
   /// Ingresos del usuario, del mes más reciente al más antiguo. Con
@@ -89,22 +134,17 @@ class IncomeService {
     final db = await _helper.database;
 
     final rows = await db.query(
-      'monthly_income',
+      _table,
       where: month == null ? 'user_id = ?' : 'user_id = ? AND month = ?',
       whereArgs: [userId, ?month],
       orderBy: 'month DESC, id DESC',
     );
-    return rows.map(Income.fromMap).toList();
+    return [for (final row in rows) decode(userId, row)];
   }
 
   /// Ingreso neto total registrado en un mes (suma de todos sus ingresos).
   Future<double> getMonthNetTotal(int userId, String month) async {
-    final db = await _helper.database;
-    final result = await db.rawQuery(
-      'SELECT SUM(net_income) AS total FROM monthly_income '
-      'WHERE user_id = ? AND month = ?',
-      [userId, month],
-    );
-    return (result.first['total'] as num?)?.toDouble() ?? 0.0;
+    final incomes = await getIncomes(userId, month: month);
+    return incomes.fold<double>(0.0, (sum, i) => sum + i.netIncome);
   }
 }

@@ -31,6 +31,7 @@ void main() {
       isNull,
     );
 
+    await tester.ensureVisible(find.text('¿No tienes cuenta? Regístrate'));
     await tester.tap(find.text('¿No tienes cuenta? Regístrate'));
     await tester.pumpAndSettle();
 
@@ -47,6 +48,7 @@ void main() {
     await tester.pumpWidget(NuevoDiaApp(state: AppState()));
     await tester.pumpAndSettle();
 
+    await tester.ensureVisible(find.text('Iniciar sesión'));
     await tester.tap(find.text('Iniciar sesión'));
     await tester.pumpAndSettle();
 

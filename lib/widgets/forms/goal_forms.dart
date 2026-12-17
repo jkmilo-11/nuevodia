@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../models/savings_goal.dart';
 import '../../services/savings_goal_service.dart';
 import '../../state/app_state.dart';
+import '../../utils/input_limits.dart';
 import '../../utils/error_message.dart';
 import '../../utils/money.dart';
 import '../common.dart';
@@ -92,6 +93,7 @@ class _GoalFormState extends State<GoalForm> {
       onSubmit: _submit,
       children: [
         TextFormField(
+          maxLength: InputLimits.goalTitle,
           controller: _title,
           autofocus: widget.goal == null,
           textInputAction: TextInputAction.next,

@@ -1,0 +1,12 @@
+# Avisos y PR automáticos cuando hay versiones nuevas de las dependencias de
+# Dart/Flutter y de las acciones de GitHub (que están fijadas por commit).
+version: 2
+updates:
+  - package-ecosystem: pub
+    directory: /
+    schedule:
+      interval: weekly
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly

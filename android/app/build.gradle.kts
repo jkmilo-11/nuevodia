@@ -7,8 +7,10 @@ plugins {
 }
 
 // Clave de firma para publicar: se lee de android/key.properties, que no se
-// sube al repositorio (ver README). Sin ese archivo se firma con la clave de
-// desarrollo para que `flutter run --release` siga funcionando.
+// sube al repositorio (ver README). Sin ese archivo, una compilación release
+// falla: un APK firmado con la clave de desarrollo (pública) no se puede
+// actualizar después con la clave real. Para probar en un teléfono sin la
+// clave: ORG_GRADLE_PROJECT_allowDebugSigning=true flutter run --release
 val keystoreProperties = Properties()
 val keystorePropertiesFile = rootProject.file("key.properties")
 if (keystorePropertiesFile.exists()) {
@@ -55,6 +57,18 @@ android {
             signingConfig = if (keystorePropertiesFile.exists()) {
                 signingConfigs.getByName("release")
             } else {
+                if (!project.hasProperty("allowDebugSigning")) {
+                    gradle.taskGraph.whenReady {
+                        if (allTasks.any { it.name.endsWith("Release") &&
+                                (it.name.startsWith("assemble") || it.name.startsWith("bundle")) }) {
+                            throw GradleException(
+                                "Falta android/key.properties: no se puede firmar la versión " +
+                                    "release (ver README). Para pruebas locales usa " +
+                                    "ORG_GRADLE_PROJECT_allowDebugSigning=true.",
+                            )
+                        }
+                    }
+                }
                 signingConfigs.getByName("debug")
             }
         }

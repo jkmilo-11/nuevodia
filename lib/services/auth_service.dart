@@ -1,44 +1,55 @@
 import 'dart:convert';
 import 'dart:math';
+import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart' show visibleForTesting;
+import 'package:sqflite/sqflite.dart';
 
 import '../database/database_helper.dart';
 import '../models/user.dart';
+import '../utils/app_exception.dart';
+import '../utils/input_limits.dart';
+import 'crypto/data_cipher.dart';
+import 'crypto/data_vault.dart';
 import 'password_hasher/password_hasher.dart';
 
 /// Error de inicio de sesión bloqueado por demasiados intentos.
-class TooManyAttemptsException implements Exception {
-  TooManyAttemptsException(this.wait);
+class TooManyAttemptsException extends AppException {
+  TooManyAttemptsException(this.wait)
+    : super(
+        'Demasiados intentos fallidos. Espera ${wait.inSeconds} segundos '
+        'antes de volver a intentarlo.',
+      );
 
   final Duration wait;
-
-  @override
-  String toString() =>
-      'Demasiados intentos fallidos. Espera ${wait.inSeconds} segundos '
-      'antes de volver a intentarlo.';
 }
 
+/// Registro, inicio de sesión y credenciales.
+///
+/// Con la contraseña se calcula una clave maestra (PBKDF2-HMAC-SHA256) y de
+/// ella salen dos valores independientes: el verificador que se guarda para
+/// comprobar la contraseña y la clave que envuelve la clave de datos de la
+/// cuenta. Conocer el verificador no permite obtener la clave de datos.
 class AuthService {
   AuthService({DateTime Function()? clock}) : _now = clock ?? DateTime.now;
 
   final DatabaseHelper _helper = DatabaseHelper.instance;
   final DateTime Function() _now;
 
-  /// Iteraciones de PBKDF2 para contraseñas nuevas.
-  static const int _pbkdf2Iterations = 60000;
+  /// Iteraciones de PBKDF2 (recomendación de OWASP para HMAC-SHA256). Las
+  /// pruebas la bajan para no tardar.
+  @visibleForTesting
+  static int pbkdf2Iterations = 600000;
+
+  /// Formato actual: `nd2$<iteraciones>$<verificador hex>`.
+  static const String _currentPrefix = 'nd2';
+
+  /// Formato de diciembre de 2026: `pbkdf2-sha256$<iteraciones>$<hash hex>`.
   static const String _pbkdf2Prefix = 'pbkdf2-sha256';
 
   /// Intentos fallidos permitidos antes de hacer esperar.
   static const int maxFailedAttempts = 5;
-
-  // Intentos fallidos por correo, compartidos por toda la app.
-  static final Map<String, ({int failures, DateTime? lockedUntil})> _attempts =
-      {};
-
-  @visibleForTesting
-  static void resetAttempts() => _attempts.clear();
 
   static final RegExp _emailPattern = RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$');
 
@@ -76,6 +87,9 @@ class AuthService {
     if (password.length < 8) {
       return 'Usa al menos 8 caracteres.';
     }
+    if (password.length > InputLimits.password) {
+      return 'Usa máximo ${InputLimits.password} caracteres.';
+    }
     if (!RegExp(r'[A-Za-zÁÉÍÓÚáéíóúÑñ]').hasMatch(password) ||
         !RegExp(r'\d').hasMatch(password)) {
       return 'Combina letras y números.';
@@ -87,52 +101,67 @@ class AuthService {
   }
 
   static String? emailProblem(String email) {
-    if (email.trim().isEmpty) return 'Escribe tu correo.';
-    if (!_emailPattern.hasMatch(email.trim().toLowerCase())) {
+    final clean = email.trim().toLowerCase();
+    if (clean.isEmpty) return 'Escribe tu correo.';
+    if (clean.length > InputLimits.email || !_emailPattern.hasMatch(clean)) {
       return 'Ingresa un correo válido.';
     }
     return null;
   }
 
-  String _generateSalt() {
-    final random = Random.secure();
-    final bytes = List<int>.generate(16, (_) => random.nextInt(256));
-    return base64Encode(bytes);
+  static String? nameProblem(String name) {
+    if (name.trim().isEmpty) return 'Ingresa tu nombre.';
+    if (name.trim().length > InputLimits.name) {
+      return 'El nombre admite máximo ${InputLimits.name} caracteres.';
+    }
+    return null;
   }
 
-  /// Hash con PBKDF2-HMAC-SHA256, guardado como
-  /// `pbkdf2-sha256$<iteraciones>$<hash hex>`.
-  Future<String> _hashPassword(
-    String password,
-    String salt, {
-    int iterations = _pbkdf2Iterations,
-  }) async {
-    final bytes = await pbkdf2Sha256(password, salt, iterations);
-    final hex = bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
-    return '$_pbkdf2Prefix\$$iterations\$$hex';
-  }
+  String _generateSalt() => base64Encode(DataCipher.randomBytes(16));
 
-  /// Formato antiguo (un solo SHA-256). Solo se usa para validar cuentas
-  /// creadas antes del cambio y migrarlas al nuevo formato.
-  String _legacyHashPassword(String password, String salt) {
-    return sha256.convert(utf8.encode('$salt:$password')).toString();
-  }
+  static String _hex(List<int> bytes) =>
+      bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
 
-  Future<bool> _verifyPassword(
+  static Uint8List _derive(List<int> master, String purpose) =>
+      Uint8List.fromList(
+        Hmac(sha256, master).convert(utf8.encode('nuevodia/$purpose')).bytes,
+      );
+
+  // ---------------------------------------------------------------------
+  // Verificación de contraseñas (formatos actual y antiguos)
+  // ---------------------------------------------------------------------
+
+  /// Comprueba la contraseña contra lo guardado. Si el formato es el actual
+  /// devuelve también la clave maestra, necesaria para abrir la clave de
+  /// datos.
+  Future<_Verification> _verify(
     String password,
     String salt,
-    String storedHash,
+    String stored,
   ) async {
-    if (storedHash.startsWith('$_pbkdf2Prefix\$')) {
-      final parts = storedHash.split('\$');
-      final iterations = parts.length == 3 ? int.tryParse(parts[1]) : null;
-      if (iterations == null || iterations <= 0) return false;
-      return _constantTimeEquals(
-        await _hashPassword(password, salt, iterations: iterations),
-        storedHash,
-      );
+    final parts = stored.split('\$');
+    if (parts.length == 3 &&
+        (parts[0] == _currentPrefix || parts[0] == _pbkdf2Prefix)) {
+      final iterations = int.tryParse(parts[1]);
+      if (iterations == null || iterations <= 0) {
+        return const _Verification.failed();
+      }
+      final master = await pbkdf2Sha256(password, salt, iterations);
+      if (parts[0] == _pbkdf2Prefix) {
+        return _Verification(ok: _constantTimeEquals(_hex(master), parts[2]));
+      }
+      final ok = _constantTimeEquals(_hex(_derive(master, 'auth')), parts[2]);
+      return ok
+          ? _Verification(
+              ok: true,
+              master: Uint8List.fromList(master),
+              iterations: iterations,
+            )
+          : const _Verification.failed();
     }
-    return _constantTimeEquals(_legacyHashPassword(password, salt), storedHash);
+    // Formato original (un solo SHA-256). Solo se acepta para migrar.
+    final legacy = sha256.convert(utf8.encode('$salt:$password')).toString();
+    return _Verification(ok: _constantTimeEquals(legacy, stored));
   }
 
   bool _constantTimeEquals(String a, String b) {
@@ -144,6 +173,41 @@ class AuthService {
     return diff == 0;
   }
 
+  /// Guarda contraseña y clave de datos con una sal nueva.
+  Future<void> _storeCredentials(
+    DatabaseExecutor db,
+    int userId,
+    String password,
+    DataCipher dataCipher,
+  ) async {
+    final salt = _generateSalt();
+    final iterations = pbkdf2Iterations;
+    final master = await pbkdf2Sha256(password, salt, iterations);
+    final kek = DataCipher(_derive(master, 'kek'));
+    await db.update(
+      'users',
+      {
+        'password_hash':
+            '$_currentPrefix\$$iterations\$${_hex(_derive(master, 'auth'))}',
+        'salt': salt,
+        'data_key': kek.encrypt(dataCipher.keyBytes, 'data_key'),
+      },
+      where: 'id = ?',
+      whereArgs: [userId],
+    );
+  }
+
+  DataCipher _openDataKey(Uint8List master, Object? wrapped) {
+    if (wrapped is! Uint8List) throw const DecryptionException();
+    final kek = DataCipher(_derive(master, 'kek'));
+    return DataCipher(kek.decrypt(wrapped, 'data_key'));
+  }
+
+  // ---------------------------------------------------------------------
+  // Registro e inicio de sesión
+  // ---------------------------------------------------------------------
+
+  /// Crea la cuenta y deja abierta su clave de datos.
   Future<int> register({
     required String name,
     required String email,
@@ -151,49 +215,72 @@ class AuthService {
   }) async {
     final cleanEmail = email.trim().toLowerCase();
 
-    if (name.trim().isEmpty) {
-      throw Exception('Ingresa tu nombre.');
-    }
+    final nameError = nameProblem(name);
+    if (nameError != null) throw AppException(nameError);
     final emailError = emailProblem(cleanEmail);
-    if (emailError != null) throw Exception(emailError);
+    if (emailError != null) throw AppException(emailError);
     final passwordError = passwordProblem(password);
-    if (passwordError != null) throw Exception(passwordError);
+    if (passwordError != null) throw AppException(passwordError);
 
     final db = await _helper.database;
     final existing = await db.query(
       'users',
+      columns: ['id'],
       where: 'email = ?',
       whereArgs: [cleanEmail],
     );
     if (existing.isNotEmpty) {
-      throw Exception('Este correo ya está registrado.');
+      throw const AppException('Este correo ya está registrado.');
     }
 
-    final salt = _generateSalt();
-    return db.insert('users', {
-      'name': name.trim(),
-      'email': cleanEmail,
-      'password_hash': await _hashPassword(password, salt),
-      'salt': salt,
-      'created_at': _now().toIso8601String(),
+    final cipher = DataCipher.random();
+    late int userId;
+    await db.transaction((txn) async {
+      userId = await txn.insert('users', {
+        'name': '',
+        'email': cleanEmail,
+        'password_hash': '',
+        'salt': '',
+        'created_at': _now().toIso8601String(),
+      });
+      await txn.update(
+        'users',
+        {
+          'profile': cipher.encryptJson({'name': name.trim()}, 'users'),
+        },
+        where: 'id = ?',
+        whereArgs: [userId],
+      );
+      await _storeCredentials(txn, userId, password, cipher);
     });
+    DataVault.unlock(userId, cipher);
+    return userId;
   }
 
   /// Devuelve el usuario si el correo y la contraseña son correctos, o
   /// `null` si no. Tras [maxFailedAttempts] fallos seguidos con el mismo
   /// correo lanza [TooManyAttemptsException], con esperas que se duplican.
+  /// Los intentos se guardan en la base, así que recargar no los reinicia.
   Future<AppUser?> login({
     required String email,
     required String password,
   }) async {
     final cleanEmail = email.trim().toLowerCase();
-    final state = _attempts[cleanEmail];
-    final lockedUntil = state?.lockedUntil;
+    final db = await _helper.database;
+
+    final attempt = await db.query(
+      'login_attempts',
+      where: 'email = ?',
+      whereArgs: [cleanEmail],
+      limit: 1,
+    );
+    final lockedUntil = attempt.isEmpty
+        ? null
+        : DateTime.tryParse((attempt.first['locked_until'] as String?) ?? '');
     if (lockedUntil != null && _now().isBefore(lockedUntil)) {
       throw TooManyAttemptsException(lockedUntil.difference(_now()));
     }
 
-    final db = await _helper.database;
     final users = await db.query(
       'users',
       where: 'email = ?',
@@ -201,71 +288,172 @@ class AuthService {
       limit: 1,
     );
 
-    final user = users.isEmpty ? null : users.first;
-    final valid =
-        user != null &&
-        await _verifyPassword(
-          password,
-          user['salt'] as String,
-          user['password_hash'] as String,
-        );
-
-    if (!valid) {
-      _registerFailure(cleanEmail);
+    if (users.isEmpty || password.length > InputLimits.password) {
+      // Se calcula un hash igual de costoso para que el tiempo de respuesta
+      // no revele si el correo tiene cuenta en este dispositivo.
+      await pbkdf2Sha256(password, 'nuevodia-sin-cuenta', pbkdf2Iterations);
+      await _registerFailure(db, cleanEmail, attempt);
       return null;
     }
-    _attempts.remove(cleanEmail);
 
-    // Migrar contraseñas guardadas con el formato antiguo.
-    final storedHash = user['password_hash'] as String;
-    if (!storedHash.startsWith('$_pbkdf2Prefix\$')) {
-      await _storePassword(user['id'] as int, password);
+    final user = users.first;
+    final verification = await _verify(
+      password,
+      user['salt'] as String,
+      user['password_hash'] as String,
+    );
+    if (!verification.ok) {
+      await _registerFailure(db, cleanEmail, attempt);
+      return null;
     }
+    await db.delete(
+      'login_attempts',
+      where: 'email = ?',
+      whereArgs: [cleanEmail],
+    );
 
-    return AppUser.fromMap(user);
+    final userId = user['id'] as int;
+    final master = verification.master;
+    final upToDate =
+        master != null &&
+        user['data_key'] != null &&
+        verification.iterations! >= pbkdf2Iterations;
+
+    late DataCipher cipher;
+    if (upToDate) {
+      cipher = _openDataKey(master, user['data_key']);
+    } else {
+      // Cuenta de una versión anterior, o con menos iteraciones de las
+      // actuales: se vuelve a guardar la contraseña y, si hace falta, se
+      // crea la clave de datos y se cifran los datos que estaban en claro.
+      cipher = master != null && user['data_key'] != null
+          ? _openDataKey(master, user['data_key'])
+          : DataCipher.random();
+      await db.transaction((txn) async {
+        await _encryptLegacyRows(txn, userId, cipher);
+        await _storeCredentials(txn, userId, password, cipher);
+      });
+    }
+    DataVault.unlock(userId, cipher);
+    return getUser(userId);
   }
 
-  void _registerFailure(String email) {
-    final failures = (_attempts[email]?.failures ?? 0) + 1;
-    DateTime? lockedUntil;
+  Future<void> _registerFailure(
+    Database db,
+    String email,
+    List<Map<String, Object?>> previous,
+  ) async {
+    final failures =
+        ((previous.isEmpty ? 0 : previous.first['failures'] as int?) ?? 0) + 1;
+    String? lockedUntil;
     if (failures >= maxFailedAttempts) {
       // 30 s, 60 s, 120 s... hasta 15 minutos.
       final seconds = min(30 * pow(2, failures - maxFailedAttempts), 900);
-      lockedUntil = _now().add(Duration(seconds: seconds.toInt()));
+      lockedUntil = _now()
+          .add(Duration(seconds: seconds.toInt()))
+          .toIso8601String();
     }
-    _attempts[email] = (failures: failures, lockedUntil: lockedUntil);
+    await db.insert('login_attempts', {
+      'email': email,
+      'failures': failures,
+      'locked_until': lockedUntil,
+    }, conflictAlgorithm: ConflictAlgorithm.replace);
   }
 
-  Future<void> _storePassword(int userId, String password) async {
-    final db = await _helper.database;
-    final salt = _generateSalt();
-    await db.update(
-      'users',
-      {'password_hash': await _hashPassword(password, salt), 'salt': salt},
-      where: 'id = ?',
-      whereArgs: [userId],
+  /// Cifra los datos que una versión anterior guardó en claro y vacía las
+  /// columnas antiguas.
+  static Future<void> _encryptLegacyRows(
+    DatabaseExecutor txn,
+    int userId,
+    DataCipher cipher,
+  ) async {
+    Future<void> migrate(
+      String table,
+      Map<String, Object?> Function(Map<String, Object?> row) payload,
+      Map<String, Object?> cleared,
+    ) async {
+      final rows = await txn.query(
+        table,
+        where: table == 'users'
+            ? 'id = ? AND profile IS NULL'
+            : 'user_id = ? AND data IS NULL',
+        whereArgs: [userId],
+      );
+      for (final row in rows) {
+        await txn.update(
+          table,
+          {
+            table == 'users' ? 'profile' : 'data': cipher.encryptJson(
+              payload(row),
+              table,
+            ),
+            ...cleared,
+          },
+          where: 'id = ?',
+          whereArgs: [row['id']],
+        );
+      }
+    }
+
+    double number(Object? value) => (value as num?)?.toDouble() ?? 0.0;
+
+    await migrate('users', (r) => {'name': r['name']}, {'name': ''});
+    await migrate(
+      'monthly_income',
+      (r) => {
+        'description': r['description'] ?? '',
+        'gross_income': number(r['gross_income']),
+        'deductions': number(r['deductions']),
+        'net_income': number(r['net_income']),
+      },
+      {'description': '', 'gross_income': 0, 'deductions': 0, 'net_income': 0},
+    );
+    await migrate(
+      'movements',
+      (r) => {
+        'category': r['category'],
+        'description': r['description'] ?? '',
+        'amount': number(r['amount']),
+      },
+      {'category': '', 'description': null, 'amount': 0},
+    );
+    await migrate(
+      'savings_goals',
+      (r) => {
+        'title': r['title'],
+        'target_amount': number(r['target_amount']),
+        'saved_amount': number(r['saved_amount']),
+      },
+      {'title': '', 'target_amount': 0, 'saved_amount': 0},
+    );
+    await migrate(
+      'savings_contributions',
+      (r) => {'amount': number(r['amount'])},
+      {'amount': 0},
     );
   }
 
-  /// Usuario por id (para restaurar una sesión guardada).
+  /// Usuario por id. Requiere que su clave de datos esté abierta.
   Future<AppUser?> getUser(int userId) async {
     final db = await _helper.database;
     final users = await db.query(
       'users',
-      columns: ['id', 'name', 'email'],
+      columns: ['id', 'email', 'profile'],
       where: 'id = ?',
       whereArgs: [userId],
       limit: 1,
     );
-    return users.isEmpty ? null : AppUser.fromMap(users.first);
+    if (users.isEmpty) return null;
+    final profile = DataVault.cipherFor(userId)
+        .decryptJson(users.first['profile'], 'users');
+    return AppUser(
+      id: userId,
+      name: profile['name'] as String,
+      email: users.first['email'] as String,
+    );
   }
 
-  /// Comprueba la contraseña de un usuario ya autenticado (para acciones
-  /// sensibles como cambiarla o borrar la cuenta).
-  Future<bool> checkPassword({
-    required int userId,
-    required String password,
-  }) async {
+  Future<_Verification> _verifyUser(int userId, String password) async {
     final db = await _helper.database;
     final users = await db.query(
       'users',
@@ -274,25 +462,39 @@ class AuthService {
       whereArgs: [userId],
       limit: 1,
     );
-    if (users.isEmpty) return false;
-    return _verifyPassword(
+    if (users.isEmpty) return const _Verification.failed();
+    return _verify(
       password,
       users.first['salt'] as String,
       users.first['password_hash'] as String,
     );
   }
 
+  /// Comprueba la contraseña de un usuario ya autenticado (para acciones
+  /// sensibles como cambiarla o borrar la cuenta).
+  Future<bool> checkPassword({
+    required int userId,
+    required String password,
+  }) async => (await _verifyUser(userId, password)).ok;
+
+  /// Cambia la contraseña: la clave de datos se vuelve a envolver con la
+  /// nueva (los datos no cambian) y se cierran las sesiones recordadas.
   Future<void> changePassword({
     required int userId,
     required String currentPassword,
     required String newPassword,
   }) async {
     if (!await checkPassword(userId: userId, password: currentPassword)) {
-      throw Exception('La contraseña actual no es correcta.');
+      throw const AppException('La contraseña actual no es correcta.');
     }
     final problem = passwordProblem(newPassword);
-    if (problem != null) throw Exception(problem);
-    await _storePassword(userId, newPassword);
+    if (problem != null) throw AppException(problem);
+    final cipher = DataVault.cipherFor(userId);
+    final db = await _helper.database;
+    await db.transaction((txn) async {
+      await _storeCredentials(txn, userId, newPassword, cipher);
+      await txn.delete('sessions', where: 'user_id = ?', whereArgs: [userId]);
+    });
   }
 
   /// Borra la cuenta y todos sus datos.
@@ -301,11 +503,12 @@ class AuthService {
     required String password,
   }) async {
     if (!await checkPassword(userId: userId, password: password)) {
-      throw Exception('La contraseña no es correcta.');
+      throw const AppException('La contraseña no es correcta.');
     }
     final db = await _helper.database;
     await db.transaction((txn) async {
       for (final table in [
+        'sessions',
         'savings_contributions',
         'monthly_income',
         'movements',
@@ -315,5 +518,18 @@ class AuthService {
       }
       await txn.delete('users', where: 'id = ?', whereArgs: [userId]);
     });
+    DataVault.lock(userId);
   }
+}
+
+class _Verification {
+  const _Verification({required this.ok, this.master, this.iterations});
+
+  const _Verification.failed() : this(ok: false);
+
+  final bool ok;
+
+  /// Clave maestra; solo con el formato actual.
+  final Uint8List? master;
+  final int? iterations;
 }

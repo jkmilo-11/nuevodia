@@ -5,6 +5,7 @@ import '../services/session_service.dart';
 import '../state/app_state.dart';
 import '../theme/app_theme.dart';
 import '../utils/error_message.dart';
+import '../utils/input_limits.dart';
 import 'profile_screen.dart' show DataLocationNotice;
 
 /// Inicio de sesión y registro.
@@ -29,9 +30,22 @@ class _AuthScreenState extends State<AuthScreen> {
   bool _loading = false;
   bool _obscurePassword = true;
   bool _rememberEmail = true;
+
+  /// Mantener la sesión abierta en este dispositivo. Desmarcado por
+  /// defecto: en un computador compartido nadie queda con la sesión abierta
+  /// sin haberlo pedido.
+  bool _keepSession = false;
   bool _emailLoading = true;
   String? _error;
   String? _storageWarning;
+
+  /// Oculta el contador de caracteres en campos donde no aporta.
+  static Widget? _noCounter(
+    BuildContext context, {
+    required int currentLength,
+    required bool isFocused,
+    required int? maxLength,
+  }) => null;
 
   @override
   void initState() {
@@ -73,7 +87,7 @@ class _AuthScreenState extends State<AuthScreen> {
       await _session.rememberEmail(
         _rememberEmail ? _emailController.text.trim().toLowerCase() : null,
       );
-      if (_rememberEmail) {
+      if (_keepSession) {
         await _session.save(userId);
       } else {
         await _session.clear();
@@ -102,18 +116,20 @@ class _AuthScreenState extends State<AuthScreen> {
     setState(() => _loading = true);
     final app = AppScope.read(context);
     try {
-      if (_isRegister) {
-        await _auth.register(
-          name: _nameController.text,
-          email: _emailController.text,
-          password: _passwordController.text,
-        );
-      }
-
-      final user = await _auth.login(
-        email: _emailController.text,
-        password: _passwordController.text,
-      );
+      // Al registrarse la cuenta queda abierta: no hace falta calcular de
+      // nuevo el hash de la contraseña para entrar.
+      final user = _isRegister
+          ? await _auth.getUser(
+              await _auth.register(
+                name: _nameController.text,
+                email: _emailController.text,
+                password: _passwordController.text,
+              ),
+            )
+          : await _auth.login(
+              email: _emailController.text,
+              password: _passwordController.text,
+            );
       if (!mounted) return;
       if (user == null) {
         setState(() => _error = 'Correo o contraseña incorrectos.');
@@ -143,7 +159,7 @@ class _AuthScreenState extends State<AuthScreen> {
         context: context,
         builder: (_) => const _SunWelcomeDialog(),
       );
-      app.signIn(user);
+      app.signIn(user, keepSession: _keepSession && warning == null);
     } catch (e) {
       if (mounted) setState(() => _error = friendlyError(e));
     } finally {
@@ -249,13 +265,13 @@ class _AuthScreenState extends State<AuthScreen> {
                                     textCapitalization:
                                         TextCapitalization.words,
                                     autofillHints: const [AutofillHints.name],
+                                    maxLength: InputLimits.name,
                                     decoration: const InputDecoration(
                                       labelText: 'Nombre',
                                       prefixIcon: Icon(Icons.person_outline),
                                     ),
-                                    validator: (v) => (v ?? '').trim().isEmpty
-                                        ? 'Escribe tu nombre.'
-                                        : null,
+                                    validator: (v) =>
+                                        AuthService.nameProblem(v ?? ''),
                                   ),
                                   const SizedBox(height: 14),
                                 ],
@@ -267,6 +283,8 @@ class _AuthScreenState extends State<AuthScreen> {
                                   enableSuggestions: false,
                                   textInputAction: TextInputAction.next,
                                   autofillHints: const [AutofillHints.email],
+                                  maxLength: InputLimits.email,
+                                  buildCounter: _noCounter,
                                   decoration: const InputDecoration(
                                     labelText: 'Correo electrónico',
                                     prefixIcon: Icon(Icons.email_outlined),
@@ -280,6 +298,8 @@ class _AuthScreenState extends State<AuthScreen> {
                                   controller: _passwordController,
                                   enabled: !busy,
                                   obscureText: _obscurePassword,
+                                  maxLength: InputLimits.password,
+                                  buildCounter: _noCounter,
                                   textInputAction: _isRegister
                                       ? TextInputAction.next
                                       : TextInputAction.done,
@@ -350,9 +370,27 @@ class _AuthScreenState extends State<AuthScreen> {
                                       : (value) => setState(
                                           () => _rememberEmail = value ?? false,
                                         ),
+                                  title: const Text('Recordar mi correo'),
+                                  dense: true,
+                                ),
+                                CheckboxListTile(
+                                  contentPadding: EdgeInsets.zero,
+                                  controlAffinity:
+                                      ListTileControlAffinity.leading,
+                                  value: _keepSession,
+                                  onChanged: busy
+                                      ? null
+                                      : (value) => setState(
+                                          () => _keepSession = value ?? false,
+                                        ),
                                   title: const Text(
-                                    'Recordar mi correo y mantener la sesión '
-                                    'en este dispositivo',
+                                    'Mantener la sesión iniciada (30 días)',
+                                  ),
+                                  subtitle: const Text(
+                                    'No la marques en un computador '
+                                    'compartido. Sin marcarla, la sesión se '
+                                    'cierra al recargar o tras 15 minutos '
+                                    'sin uso.',
                                   ),
                                   dense: true,
                                 ),
@@ -479,8 +517,12 @@ class _SunWelcomeDialogState extends State<_SunWelcomeDialog>
                   angle: -0.12 + (_controller.value * 0.24),
                   child: ScaleTransition(scale: _scale, child: child),
                 ),
-                child: const ExcludeSemantics(
-                  child: Text('🌞', style: TextStyle(fontSize: 82)),
+                // Icono y no emoji: el emoji obliga a descargar una fuente de
+                // Google, que la política de seguridad del sitio bloquea.
+                child: const Icon(
+                  Icons.wb_sunny_rounded,
+                  size: 96,
+                  color: Color(0xFFF4B400),
                 ),
               ),
               const SizedBox(height: 12),

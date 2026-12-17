@@ -19,27 +19,34 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
-      - uses: subosito/flutter-action@v2
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
         with:
           channel: stable
+          # Versión fija: dos compilaciones del mismo commit dan lo mismo.
+          # Dependabot no actualiza Flutter; súbela a mano.
+          flutter-version: 3.50.3
           cache: true
 
       - name: Instalar dependencias
         run: flutter pub get
 
+      # --no-web-resources-cdn: CanvasKit se publica junto a la app en vez
+      # de descargarse de www.gstatic.com (código de terceros sin control de
+      # integridad, y cada visita le avisaba a Google). La política de
+      # seguridad de web/index.html solo permite recursos del propio sitio.
       # El sitio vive en https://<usuario>.github.io/<repo>/, así que la
       # app necesita ese prefijo como base-href.
       - name: Compilar para web
-        run: flutter build web --release --base-href "/${{ github.event.repository.name }}/"
+        run: flutter build web --release --no-web-resources-cdn --base-href "/${{ github.event.repository.name }}/"
 
       # Al recargar una ruta interna, GitHub Pages responde con 404.html:
       # usar la misma app evita una página de error.
       - name: Página 404
         run: cp build/web/index.html build/web/404.html
 
-      - uses: actions/upload-pages-artifact@v3
+      - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3.0.1
         with:
           path: build/web
 
@@ -51,4 +58,4 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - id: deployment
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # v4.0.5

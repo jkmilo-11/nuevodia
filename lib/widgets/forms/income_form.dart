@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../models/income.dart';
 import '../../services/income_service.dart';
 import '../../state/app_state.dart';
+import '../../utils/input_limits.dart';
 import '../../utils/dates.dart';
 import '../../utils/error_message.dart';
 import '../../utils/money.dart';
@@ -154,6 +155,7 @@ class _IncomeFormState extends State<IncomeForm> {
           ),
         ),
         TextFormField(
+          maxLength: InputLimits.description,
           controller: _description,
           textInputAction: TextInputAction.next,
           textCapitalization: TextCapitalization.sentences,

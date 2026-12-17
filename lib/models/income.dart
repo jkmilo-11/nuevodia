@@ -16,13 +16,4 @@ class Income {
   final double grossIncome;
   final double deductions;
   final double netIncome;
-
-  factory Income.fromMap(Map<String, Object?> map) => Income(
-    id: map['id'] as int,
-    month: map['month'] as String,
-    description: (map['description'] as String?) ?? '',
-    grossIncome: (map['gross_income'] as num).toDouble(),
-    deductions: (map['deductions'] as num).toDouble(),
-    netIncome: (map['net_income'] as num).toDouble(),
-  );
 }

@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../models/user.dart';
+import '../services/crypto/data_vault.dart';
 import '../utils/dates.dart';
 
 /// Estado compartido por toda la app: usuario con sesión, mes que se está
@@ -16,19 +17,25 @@ class AppState extends ChangeNotifier {
   final DateTime Function() _clock;
 
   AppUser? _user;
+  bool _keepSession = false;
   late DateTime _month;
   late DateTime _currentMonth;
   int _revision = 0;
 
   AppUser? get user => _user;
   AppUser get currentUser => _user!;
+
+  /// El usuario pidió mantener la sesión en este dispositivo. Si no, la
+  /// sesión se cierra tras un rato sin uso (ver `InactivityGuard`).
+  bool get keepSession => _keepSession;
   DateTime get month => _month;
   int get revision => _revision;
 
   bool get isViewingCurrentMonth => _month == startOfMonth(_clock());
 
-  void signIn(AppUser user) {
+  void signIn(AppUser user, {bool keepSession = false}) {
     _user = user;
+    _keepSession = keepSession;
     _currentMonth = startOfMonth(_clock());
     _month = _currentMonth;
     notifyListeners();
@@ -47,8 +54,12 @@ class AppState extends ChangeNotifier {
     return true;
   }
 
+  /// Cierra la sesión y olvida de la memoria la clave de datos.
   void signOut() {
+    final user = _user;
+    if (user != null) DataVault.lock(user.id);
     _user = null;
+    _keepSession = false;
     notifyListeners();
   }
 

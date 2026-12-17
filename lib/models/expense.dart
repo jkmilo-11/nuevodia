@@ -12,12 +12,4 @@ class Expense {
   final String description;
   final double amount;
   final DateTime date;
-
-  factory Expense.fromMap(Map<String, Object?> map) => Expense(
-    id: map['id'] as int,
-    category: map['category'] as String,
-    description: (map['description'] as String?) ?? '',
-    amount: (map['amount'] as num).toDouble(),
-    date: DateTime.parse(map['date'] as String),
-  );
 }

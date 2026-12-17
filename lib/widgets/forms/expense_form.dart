@@ -4,6 +4,7 @@ import '../../models/category.dart';
 import '../../models/expense.dart';
 import '../../services/expense_service.dart';
 import '../../state/app_state.dart';
+import '../../utils/input_limits.dart';
 import '../../utils/error_message.dart';
 import '../common.dart';
 import '../currency_input_formatter.dart';
@@ -113,6 +114,7 @@ class _ExpenseFormState extends State<ExpenseForm> {
           autofocus: widget.expense == null,
         ),
         TextFormField(
+          maxLength: InputLimits.description,
           controller: _description,
           textInputAction: TextInputAction.done,
           textCapitalization: TextCapitalization.sentences,
