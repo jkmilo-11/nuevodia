@@ -4,11 +4,19 @@ import 'package:crypto/crypto.dart';
 
 import 'dart:convert';
 
+import 'dart:typed_data';
+
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:nuevodia/database/database_helper.dart';
 import 'package:nuevodia/services/auth_service.dart';
+import 'package:nuevodia/services/crypto/data_cipher.dart';
+import 'package:nuevodia/services/crypto/data_vault.dart';
+import 'package:nuevodia/services/session_service.dart';
+import 'package:nuevodia/utils/app_exception.dart';
+import 'package:nuevodia/utils/error_message.dart';
 import 'package:nuevodia/services/data_export_service.dart';
 import 'package:nuevodia/services/expense_service.dart';
 import 'package:nuevodia/services/income_service.dart';
@@ -20,7 +28,10 @@ import 'helpers/test_database.dart';
 void main() {
   setUpAll(() => initializeDateFormatting('es'));
   setUp(() {
-    AuthService.resetAttempts();
+    // Pocas iteraciones para que las pruebas no tarden; la app usa 600.000.
+    AuthService.pbkdf2Iterations = 1000;
+    DataVault.lockAll();
+    FlutterSecureStorage.setMockInitialValues({});
     return useInMemoryDatabase();
   });
   tearDown(DatabaseHelper.reset);
@@ -46,7 +57,11 @@ void main() {
 
       final db = await DatabaseHelper.instance.database;
       final row = (await db.query('users')).single;
-      expect(row['password_hash'] as String, startsWith('pbkdf2-sha256\$'));
+      expect(row['password_hash'] as String, startsWith('nd2\$1000\$'));
+      // El nombre se guarda cifrado y la clave de datos, envuelta.
+      expect(row['name'], '');
+      expect(row['profile'], isA<Uint8List>());
+      expect(row['data_key'], isA<Uint8List>());
     });
 
     test('rechaza una contraseña incorrecta', () async {
@@ -82,7 +97,8 @@ void main() {
       expect(user, isNotNull);
 
       final row = (await db.query('users')).single;
-      expect(row['password_hash'] as String, startsWith('pbkdf2-sha256\$'));
+      expect(row['password_hash'] as String, startsWith('nd2\$'));
+      expect(user!.name, 'Luis');
 
       // Sigue funcionando después de la migración.
       expect(
@@ -124,6 +140,90 @@ void main() {
         isNotNull,
       );
     });
+
+    test('los intentos fallidos no se reinician con otra instancia '
+        '(equivale a recargar la página)', () async {
+      final now = DateTime(2026, 12, 15, 10);
+      await AuthService(
+        clock: () => now,
+      ).register(name: 'Ana', email: 'ana@correo.com', password: 'secreta123');
+      for (var i = 0; i < AuthService.maxFailedAttempts; i++) {
+        await AuthService(clock: () => now)
+            .login(email: 'ana@correo.com', password: 'mala12345');
+      }
+      await expectLater(
+        AuthService(clock: () => now)
+            .login(email: 'ana@correo.com', password: 'secreta123'),
+        throwsA(isA<TooManyAttemptsException>()),
+      );
+    });
+
+    test('vuelve a guardar el hash si las iteraciones son menos que las '
+        'actuales, sin perder los datos', () async {
+      final userId = await auth.register(
+        name: 'Ana',
+        email: 'ana@correo.com',
+        password: 'secreta123',
+      );
+      await IncomeService().saveIncome(
+        userId: userId,
+        month: '2026-12',
+        grossIncome: 1000,
+        deductions: 0,
+      );
+      DataVault.lockAll();
+      AuthService.pbkdf2Iterations = 2000;
+
+      expect(
+        await auth.login(email: 'ana@correo.com', password: 'secreta123'),
+        isNotNull,
+      );
+      final db = await DatabaseHelper.instance.database;
+      expect(
+        (await db.query('users')).single['password_hash'] as String,
+        startsWith('nd2\$2000\$'),
+      );
+      expect(await IncomeService().getMonthNetTotal(userId, '2026-12'), 1000);
+    });
+
+    test(
+      'migra el formato PBKDF2 anterior y cifra los datos en claro',
+      () async {
+        final db = await DatabaseHelper.instance.database;
+        const salt = 'c2FsdA==';
+        final hash = (await pbkdf2ForTest('clave2026', salt, 1000));
+        final userId = await db.insert('users', {
+          'name': 'Ana',
+          'email': 'ana@correo.com',
+          'password_hash': 'pbkdf2-sha256\$1000\$$hash',
+          'salt': salt,
+          'created_at': '2026-12-01',
+        });
+        await db.insert('movements', {
+          'user_id': userId,
+          'type': 'expense',
+          'category': 'Salud',
+          'description': 'Medicinas',
+          'amount': 42000,
+          'date': '2026-12-02',
+        });
+
+        expect(
+          await auth.login(email: 'ana@correo.com', password: 'clave2026'),
+          isNotNull,
+        );
+        final row = (await db.query('movements')).single;
+        expect(row['description'], isNull);
+        expect(row['amount'], 0);
+        expect(row['data'], isA<Uint8List>());
+        final expenses = await ExpenseService().getExpenses(
+          userId,
+          DateTime(2026, 12),
+        );
+        expect(expenses.single.description, 'Medicinas');
+        expect(expenses.single.amount, 42000);
+      },
+    );
 
     test('cambia la contraseña solo con la actual correcta', () async {
       final userId = await auth.register(
@@ -192,6 +292,26 @@ void main() {
       expect(lines.first, 'Tipo;Fecha;Categoría o meta;Descripción;Monto');
       expect(lines[1], 'Ingreso neto;2026-12;;"Salario; diciembre";1500,50');
     });
+
+    test(
+      'el respaldo neutraliza textos que Excel tomaría por fórmulas',
+      () async {
+        final userId = await _createUser();
+        await ExpenseService().saveExpense(
+          userId: userId,
+          category: 'Otros',
+          description: '=HYPERLINK("http://x";"clic")',
+          amount: 10,
+          date: DateTime(2026, 12, 1),
+        );
+        final lines = (await DataExportService().buildCsv(userId))
+            .split('\r\n');
+        expect(
+          lines[1],
+          'Gasto;2026-12-01;Otros;"\'=HYPERLINK(""http://x"";""clic"")";10',
+        );
+      },
+    );
 
     test('el respaldo incluye los aportes y retiros de cada meta', () async {
       final userId = await _createUser();
@@ -484,7 +604,9 @@ void main() {
             await db.insert('users', {
               'name': 'Ana',
               'email': 'ana@correo.com',
-              'password_hash': 'x',
+              'password_hash': sha256
+                  .convert(utf8.encode('x:clave-antigua'))
+                  .toString(),
               'salt': 'x',
               'created_at': '2026-01-01',
             });
@@ -512,6 +634,12 @@ void main() {
       final db = await DatabaseHelper.instance.database;
       expect(await db.getVersion(), DatabaseHelper.schemaVersion);
 
+      // Los datos antiguos se cifran al iniciar sesión.
+      final user = await AuthService().login(
+        email: 'ana@correo.com',
+        password: 'clave-antigua',
+      );
+      expect(user!.name, 'Ana');
       final service = IncomeService();
       expect(await service.getMonthNetTotal(1, '2026-11'), 900);
       await service.saveIncome(
@@ -526,20 +654,244 @@ void main() {
       final history = await SavingsGoalService().getContributions(1, 1);
       expect(history.single.amount, 250);
       expect(history.single.date, DateTime(2026, 3, 4));
+      expect((await SavingsGoalService().getGoal(1, 1)).title, 'Viaje');
+      final raw = (await db.query('savings_goals')).single;
+      expect(raw['title'], '');
       await old.close();
       await DatabaseHelper.reset();
       await dir.delete(recursive: true);
     });
   });
+
+  group('Cifrado y sesión', () {
+    test('ningún texto ni monto queda en claro en la base', () async {
+      final userId = await AuthService().register(
+        name: 'Ana Secreta',
+        email: 'ana@correo.com',
+        password: 'secreta123',
+      );
+      await IncomeService().saveIncome(
+        userId: userId,
+        month: '2026-12',
+        grossIncome: 7654321,
+        deductions: 0,
+        description: 'Salario confidencial',
+      );
+      await ExpenseService().saveExpense(
+        userId: userId,
+        category: 'Salud',
+        description: 'Consulta privada',
+        amount: 123457,
+        date: DateTime(2026, 12, 1),
+      );
+      final goalId = await SavingsGoalService().createGoal(
+        userId: userId,
+        title: 'Meta reservada',
+        targetAmount: 999999,
+        targetDate: DateTime(2030),
+      );
+      await SavingsGoalService().addSavings(
+        userId: userId,
+        goalId: goalId,
+        amount: 4321,
+      );
+
+      final db = await DatabaseHelper.instance.database;
+      final dump = StringBuffer();
+      for (final table in [
+        'users',
+        'monthly_income',
+        'movements',
+        'savings_goals',
+        'savings_contributions',
+      ]) {
+        for (final row in await db.query(table)) {
+          for (final value in row.values) {
+            dump.writeln(
+              value is Uint8List ? latin1.decode(value) : value.toString(),
+            );
+          }
+        }
+      }
+      final text = dump.toString();
+      for (final secret in [
+        'Ana Secreta',
+        'Salario confidencial',
+        'Consulta privada',
+        'Salud',
+        'Meta reservada',
+        '7654321',
+        '123457',
+        '999999',
+        '4321',
+      ]) {
+        expect(text.contains(secret), isFalse, reason: secret);
+      }
+    });
+
+    test('sin la sesión abierta no se pueden leer los datos', () async {
+      final userId = await AuthService().register(
+        name: 'Ana',
+        email: 'ana@correo.com',
+        password: 'secreta123',
+      );
+      await IncomeService().saveIncome(
+        userId: userId,
+        month: '2026-12',
+        grossIncome: 1000,
+        deductions: 0,
+      );
+      DataVault.lockAll();
+      await expectLater(
+        IncomeService().getIncomes(userId),
+        throwsA(isA<AppException>()),
+      );
+    });
+
+    test('la sesión recordada se recupera solo con su token', () async {
+      final auth = AuthService();
+      final ana = await auth.register(
+        name: 'Ana',
+        email: 'ana@correo.com',
+        password: 'secreta123',
+      );
+      final luis = await auth.register(
+        name: 'Luis',
+        email: 'luis@correo.com',
+        password: 'secreta123',
+      );
+      await SessionService().save(ana);
+      DataVault.lockAll();
+
+      final restored = await SessionService().restore();
+      expect(restored?.id, ana);
+      expect(restored?.name, 'Ana');
+      expect(DataVault.isUnlocked(luis), isFalse);
+
+      // Un valor falsificado (como el formato anterior, con el id de otra
+      // cuenta) no abre ninguna sesión.
+      DataVault.lockAll();
+      FlutterSecureStorage.setMockInitialValues({
+        'nuevodia_session': base64Encode(List.filled(32, 7)),
+      });
+      expect(await SessionService().restore(), isNull);
+      FlutterSecureStorage.setMockInitialValues({
+        'nuevodia_session': '{"userId":$luis,"expiresAt":"2099-01-01"}',
+      });
+      expect(await SessionService().restore(), isNull);
+      expect(DataVault.isUnlocked(luis), isFalse);
+    });
+
+    test('la sesión vence y cambiar la contraseña la cierra', () async {
+      final auth = AuthService();
+      final userId = await auth.register(
+        name: 'Ana',
+        email: 'ana@correo.com',
+        password: 'secreta123',
+      );
+      var now = DateTime(2026, 12, 1);
+      await SessionService(clock: () => now).save(userId);
+      now = now.add(SessionService.duration + const Duration(minutes: 1));
+      expect(await SessionService(clock: () => now).restore(), isNull);
+
+      await auth.login(email: 'ana@correo.com', password: 'secreta123');
+      await SessionService().save(userId);
+      await auth.changePassword(
+        userId: userId,
+        currentPassword: 'secreta123',
+        newPassword: 'nueva12345',
+      );
+      expect(await SessionService().restore(), isNull);
+    });
+
+    test('el cifrado detecta datos alterados o movidos de tabla', () {
+      final cipher = DataCipher.random();
+      final data = cipher.encryptJson({'amount': 10}, 'movements');
+      expect(cipher.decryptJson(data, 'movements'), {'amount': 10});
+      expect(
+        () => cipher.decryptJson(data, 'monthly_income'),
+        throwsA(isA<DecryptionException>()),
+      );
+      final altered = Uint8List.fromList(data)..[data.length - 1] ^= 1;
+      expect(
+        () => cipher.decryptJson(altered, 'movements'),
+        throwsA(isA<DecryptionException>()),
+      );
+      expect(
+        () => DataCipher.random().decryptJson(data, 'movements'),
+        throwsA(isA<DecryptionException>()),
+      );
+    });
+  });
+
+  group('Validaciones y errores', () {
+    test('los servicios validan formato y longitud sin depender de la '
+        'interfaz', () async {
+      final userId = await _createUser();
+      await expectLater(
+        IncomeService().saveIncome(
+          userId: userId,
+          month: '2026-13',
+          grossIncome: 10,
+          deductions: 0,
+        ),
+        throwsA(isA<AppException>()),
+      );
+      await expectLater(
+        ExpenseService().saveExpense(
+          userId: userId,
+          category: 'Otros',
+          description: 'x' * 500,
+          amount: 10,
+          date: DateTime(2026, 12, 1),
+        ),
+        throwsA(isA<AppException>()),
+      );
+      expect(AuthService.nameProblem('n' * 100), isNotNull);
+      expect(AuthService.passwordProblem('a1${'b' * 200}'), isNotNull);
+    });
+
+    test('los errores técnicos no se muestran al usuario', () {
+      expect(
+        friendlyError(const AppException('Mensaje claro')),
+        'Mensaje claro',
+      );
+      expect(friendlyError(ArgumentError('Valor inválido')), 'Valor inválido');
+      expect(
+        friendlyError(Exception('SqliteException(1): no such table: users')),
+        genericErrorMessage,
+      );
+    });
+  });
 }
 
+Future<String> pbkdf2ForTest(
+  String password,
+  String salt,
+  int iterations,
+) async {
+  final hmac = Hmac(sha256, utf8.encode(password));
+  var u = hmac.convert([...utf8.encode(salt), 0, 0, 0, 1]).bytes;
+  final result = List<int>.from(u);
+  for (var i = 1; i < iterations; i++) {
+    u = hmac.convert(u).bytes;
+    for (var j = 0; j < result.length; j++) {
+      result[j] ^= u[j];
+    }
+  }
+  return result.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
+}
+
+/// Usuario de prueba con su clave de datos abierta.
 Future<int> _createUser() async {
   final db = await DatabaseHelper.instance.database;
-  return db.insert('users', {
+  final id = await db.insert('users', {
     'name': 'Prueba',
     'email': 'prueba${DateTime.now().microsecondsSinceEpoch}@correo.com',
     'password_hash': 'x',
     'salt': 'x',
     'created_at': DateTime.now().toIso8601String(),
   });
+  DataVault.unlock(id, DataCipher.random());
+  return id;
 }

@@ -19,7 +19,8 @@ Los datos se guardan en una base de datos **SQLite local**, así que la app func
 
 ## Funcionalidades
 
-- **Cuentas de usuario**: registro con confirmación de contraseña (mínimo 8 caracteres con letras y números) e inicio de sesión. Las contraseñas se guardan con PBKDF2-HMAC-SHA256 y sal aleatoria, y tras 5 intentos fallidos hay una espera creciente. La sesión se recuerda 30 días en el dispositivo si el usuario lo pide.
+- **Cuentas de usuario**: registro con confirmación de contraseña (mínimo 8 caracteres con letras y números) e inicio de sesión. Las contraseñas se procesan con PBKDF2-HMAC-SHA256 (600.000 iteraciones) y sal aleatoria, y tras 5 intentos fallidos hay una espera creciente que no se reinicia al recargar. La sesión se mantiene 30 días solo si el usuario lo pide; si no, se cierra al recargar o tras 15 minutos sin uso.
+- **Datos cifrados**: cada cuenta tiene una clave de datos (AES-256-GCM) que solo se abre con la contraseña. Montos, descripciones, categorías, metas y el nombre se guardan cifrados; en claro quedan el correo, las fechas y el mes, que se usan para buscar. Si se olvida la contraseña, los datos no se pueden recuperar.
 - **Mes a mes**: un selector «‹ Diciembre 2026 ›» permite revisar cualquier mes anterior en el inicio, los gastos, los ingresos y el análisis.
 - **Ingresos**: varios ingresos por mes (salario, trabajos extra…), con deducciones opcionales y cálculo del ingreso neto.
 - **Gastos**: registro por categoría, descripción, valor y fecha (no se permiten fechas futuras), con filtro por categoría, edición y borrado.
@@ -35,7 +36,7 @@ Los datos se guardan en una base de datos **SQLite local**, así que la app func
 | --- | --- |
 | Lenguaje y framework | Dart, Flutter (Material 3), `intl` para el formato en español |
 | Base de datos | SQLite con `sqflite` (móvil y escritorio) y `sqflite_common_ffi_web` (web, con WebAssembly) |
-| Seguridad | PBKDF2-HMAC-SHA256 (Web Crypto en el navegador, `crypto` en otras plataformas), `flutter_secure_storage` |
+| Seguridad | PBKDF2-HMAC-SHA256 (Web Crypto en el navegador, `crypto` en otras plataformas), AES-256-GCM (`pointycastle`), `flutter_secure_storage`, política de seguridad de contenido en `web/index.html` |
 | Gráficos | `fl_chart` |
 | Calidad | `flutter_test` (servicios, widgets y flujo completo), `flutter_lints`, GitHub Actions |
 
@@ -85,14 +86,16 @@ La primera vez, crea una cuenta desde **«¿No tienes cuenta? Regístrate»**. L
 ### Generar la versión web
 
 ```bash
-flutter build web
+flutter build web --no-web-resources-cdn
 ```
+
+`--no-web-resources-cdn` publica CanvasKit junto a la app: la política de seguridad de `web/index.html` solo permite cargar recursos del propio sitio.
 
 Los archivos quedan en `build/web/` y se pueden publicar en cualquier hosting estático (GitHub Pages, Netlify, Firebase Hosting…).
 
 ### Publicar en Android
 
-La versión de Android se firma con la clave de desarrollo, salvo que exista el archivo `android/key.properties` (no se sube al repositorio):
+Para compilar la versión release de Android hace falta el archivo `android/key.properties` (no se sube al repositorio); sin él la compilación falla, para no publicar por error un APK firmado con la clave de desarrollo. Para probar en un teléfono sin la clave: `ORG_GRADLE_PROJECT_allowDebugSigning=true flutter run --release`.
 
 ```properties
 storePassword=tu-clave

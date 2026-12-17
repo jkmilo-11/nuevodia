@@ -1,66 +1,53 @@
-import '../database/database_helper.dart';
 import '../models/monthly_summary.dart';
 import '../utils/dates.dart';
 import '../utils/money.dart';
+import 'expense_service.dart';
+import 'income_service.dart';
+import 'savings_goal_service.dart';
 
 /// Calcula el resumen financiero de un mes: ingresos, gastos, ahorro,
 /// presupuesto 50/30/20 y recomendaciones.
 class SummaryService {
-  final DatabaseHelper _helper = DatabaseHelper.instance;
-
   Future<MonthlySummary> getMonthlySummary(int userId, DateTime month) async {
-    final db = await _helper.database;
-    final range = monthDateRange(month);
-
-    final income = (await db.rawQuery(
-      'SELECT SUM(gross_income) AS gross, SUM(deductions) AS deductions, '
-      'SUM(net_income) AS net FROM monthly_income '
-      'WHERE user_id = ? AND month = ?',
-      [userId, monthKey(month)],
-    )).first;
-
-    final categories = await db.rawQuery(
-      'SELECT category, SUM(amount) AS total FROM movements '
-      "WHERE user_id = ? AND type = 'expense' AND date >= ? AND date < ? "
-      'GROUP BY category ORDER BY total DESC',
-      [userId, range.start, range.end],
+    // Los montos están cifrados, así que las sumas se hacen aquí y no en
+    // SQL. Las consultas solo filtran por usuario y fecha.
+    final incomes = await IncomeService().getIncomes(
+      userId,
+      month: monthKey(month),
     );
+    final expenses = await ExpenseService().getExpenses(userId, month);
+    final goalService = SavingsGoalService();
+    final netSavings = await goalService.getMonthlyNetSavings(userId, month);
+    final goals = await goalService.getGoals(userId);
+
+    final byCategory = <String, double>{};
+    for (final expense in expenses) {
+      byCategory.update(
+        expense.category,
+        (total) => total + expense.amount,
+        ifAbsent: () => expense.amount,
+      );
+    }
     final categoryTotals = [
-      for (final row in categories)
-        CategoryTotal(
-          row['category'] as String,
-          (row['total'] as num).toDouble(),
-        ),
-    ];
+      for (final entry in byCategory.entries)
+        CategoryTotal(entry.key, entry.value),
+    ]..sort((a, b) => b.total.compareTo(a.total));
 
-    final savings = (await db.rawQuery(
-      'SELECT SUM(amount) AS total FROM savings_contributions '
-      'WHERE user_id = ? AND date >= ? AND date < ?',
-      [userId, range.start, range.end],
-    )).first;
-
-    final goals = (await db.rawQuery(
-      'SELECT COUNT(*) AS count, '
-      'SUM(CASE WHEN saved_amount >= target_amount THEN 1 ELSE 0 END) '
-      'AS completed, SUM(saved_amount) AS saved, '
-      'SUM(target_amount) AS target FROM savings_goals WHERE user_id = ?',
-      [userId],
-    )).first;
-
-    double number(Object? value) => (value as num?)?.toDouble() ?? 0.0;
+    double sum<T>(Iterable<T> items, double Function(T) value) =>
+        items.fold(0.0, (total, item) => total + value(item));
 
     return MonthlySummary(
       month: startOfMonth(month),
-      grossIncome: number(income['gross']),
-      deductions: number(income['deductions']),
-      netIncome: number(income['net']),
-      totalExpenses: categoryTotals.fold(0.0, (sum, c) => sum + c.total),
-      netSavings: number(savings['total']),
+      grossIncome: sum(incomes, (i) => i.grossIncome),
+      deductions: sum(incomes, (i) => i.deductions),
+      netIncome: sum(incomes, (i) => i.netIncome),
+      totalExpenses: sum(categoryTotals, (c) => c.total),
+      netSavings: netSavings,
       categoryTotals: categoryTotals,
-      goalCount: (goals['count'] as int?) ?? 0,
-      completedGoals: (goals['completed'] as int?) ?? 0,
-      totalSaved: number(goals['saved']),
-      totalGoalAmount: number(goals['target']),
+      goalCount: goals.length,
+      completedGoals: goals.where((g) => g.isCompleted).length,
+      totalSaved: sum(goals, (g) => g.savedAmount),
+      totalGoalAmount: sum(goals, (g) => g.targetAmount),
     );
   }
 

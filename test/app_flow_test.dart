@@ -2,6 +2,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:nuevodia/services/auth_service.dart';
 import 'package:nuevodia/database/database_helper.dart';
 import 'package:nuevodia/main.dart';
 import 'package:nuevodia/state/app_state.dart';
@@ -25,7 +26,10 @@ Future<void> settle(WidgetTester tester, {Finder? until}) async {
 
 void main() {
   setUpAll(() => initializeDateFormatting('es'));
-  setUp(useInMemoryDatabase);
+  setUp(() {
+    AuthService.pbkdf2Iterations = 1000;
+    return useInMemoryDatabase();
+  });
 
   testWidgets('registrarse, guardar un ingreso y un gasto y verlos en el '
       'inicio', (tester) async {
@@ -52,6 +56,11 @@ void main() {
       find.widgetWithText(TextFormField, 'Repite la contraseña'),
       'nuevodia2026',
     );
+    // Sin esta casilla la sesión no se recuerda al recargar.
+    await tester.ensureVisible(
+      find.text('Mantener la sesión iniciada (30 días)'),
+    );
+    await tester.tap(find.text('Mantener la sesión iniciada (30 días)'));
     await tester.ensureVisible(find.text('Crear cuenta'));
     await settle(tester);
     await tester.tap(find.text('Crear cuenta'));

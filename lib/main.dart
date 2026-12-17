@@ -6,9 +6,9 @@ import 'package:sqflite_common_ffi_web/sqflite_ffi_web.dart';
 
 import 'screens/auth_screen.dart';
 import 'screens/home_shell.dart';
-import 'services/auth_service.dart';
 import 'services/session_service.dart';
 import 'state/app_state.dart';
+import 'widgets/inactivity_guard.dart';
 import 'theme/app_theme.dart';
 
 Future<void> main() async {
@@ -74,14 +74,9 @@ class _StartupGateState extends State<StartupGate> {
 
   Future<void> _restore() async {
     try {
-      final userId = await SessionService().restore();
-      if (userId != null) {
-        final user = await AuthService().getUser(userId);
-        if (user != null && mounted) {
-          AppScope.read(context).signIn(user);
-        } else {
-          await SessionService().clear();
-        }
+      final user = await SessionService().restore();
+      if (user != null && mounted) {
+        AppScope.read(context).signIn(user, keepSession: true);
       }
     } catch (_) {
       // Si no se puede recuperar la sesión, se pide entrar de nuevo.
@@ -96,6 +91,8 @@ class _StartupGateState extends State<StartupGate> {
       return const Scaffold(body: Center(child: CircularProgressIndicator()));
     }
     final signedIn = AppScope.of(context).user != null;
-    return signedIn ? const HomeShell() : const AuthScreen();
+    return signedIn
+        ? const InactivityGuard(child: HomeShell())
+        : const AuthScreen();
   }
 }

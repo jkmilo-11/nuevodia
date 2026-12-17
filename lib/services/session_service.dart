@@ -1,13 +1,27 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
+import 'package:crypto/crypto.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
-/// Recuerda la sesión iniciada en este dispositivo durante [duration], para
-/// no pedir la contraseña cada vez que se abre o recarga la app. También
-/// guarda el correo (nunca la contraseña) si el usuario pide recordarlo.
+import '../database/database_helper.dart';
+import '../models/user.dart';
+import 'auth_service.dart';
+import 'crypto/data_cipher.dart';
+import 'crypto/data_vault.dart';
+
+/// Recuerda la sesión en este dispositivo durante [duration] si el usuario
+/// lo pide, para no pedir la contraseña cada vez que se abre la app.
+///
+/// En el dispositivo solo se guarda un token aleatorio de 32 bytes. En la
+/// base se guarda su hash y la clave de datos de la cuenta envuelta con una
+/// clave derivada del token. Sin el token no se puede abrir la sesión ni
+/// leer los datos, y no sirve cambiar un id de usuario para entrar a otra
+/// cuenta. También guarda el correo (nunca la contraseña) si se pide.
 class SessionService {
-  SessionService({FlutterSecureStorage? storage})
-    : _storage = storage ?? const FlutterSecureStorage();
+  SessionService({FlutterSecureStorage? storage, DateTime Function()? clock})
+    : _storage = storage ?? const FlutterSecureStorage(),
+      _now = clock ?? DateTime.now;
 
   static const Duration duration = Duration(days: 30);
   static const String _key = 'nuevodia_session';
@@ -18,34 +32,103 @@ class SessionService {
   static const String _legacyPasswordKey = 'remembered_login_password';
 
   final FlutterSecureStorage _storage;
+  final DateTime Function() _now;
+  final DatabaseHelper _helper = DatabaseHelper.instance;
 
+  static String _hash(List<int> token) => sha256.convert(token).toString();
+
+  static DataCipher _wrapCipher(List<int> token) => DataCipher(
+    Uint8List.fromList(
+      Hmac(sha256, token).convert(utf8.encode('nuevodia/session')).bytes,
+    ),
+  );
+
+  /// Recuerda la sesión del usuario, cuya clave de datos debe estar abierta.
   Future<void> save(int userId) async {
-    final expiresAt = DateTime.now().add(duration).toIso8601String();
-    await _storage.write(
-      key: _key,
-      value: jsonEncode({'userId': userId, 'expiresAt': expiresAt}),
-    );
+    await clear();
+    final token = DataCipher.randomBytes(32);
+    final now = _now();
+    final db = await _helper.database;
+    await db.insert('sessions', {
+      'user_id': userId,
+      'token_hash': _hash(token),
+      'wrapped_key': _wrapCipher(token)
+          .encrypt(DataVault.cipherFor(userId).keyBytes, 'session_key'),
+      'created_at': now.toIso8601String(),
+      'expires_at': now.add(duration).toIso8601String(),
+    });
+    await _storage.write(key: _key, value: base64Encode(token));
   }
 
-  /// Id del usuario con sesión vigente, o `null`.
-  Future<int?> restore() async {
+  Future<List<int>?> _storedToken() async {
     try {
       final raw = await _storage.read(key: _key);
       if (raw == null) return null;
-      final data = jsonDecode(raw) as Map<String, dynamic>;
-      final expiresAt = DateTime.parse(data['expiresAt'] as String);
-      if (DateTime.now().isAfter(expiresAt)) {
-        await clear();
-        return null;
-      }
-      return data['userId'] as int;
+      final token = base64Decode(raw);
+      return token.length == 32 ? token : null;
     } catch (_) {
-      // Una sesión ilegible se descarta: solo hay que volver a entrar.
       return null;
     }
   }
 
+  /// Usuario de la sesión recordada (con su clave de datos ya abierta), o
+  /// `null` si no hay una vigente.
+  Future<AppUser?> restore() async {
+    try {
+      final token = await _storedToken();
+      if (token == null) {
+        // Puede haber una sesión de una versión anterior ({userId, ...}):
+        // ya no es válida.
+        await _storage.delete(key: _key);
+        return null;
+      }
+      final db = await _helper.database;
+      await db.delete(
+        'sessions',
+        where: 'expires_at < ?',
+        whereArgs: [_now().toIso8601String()],
+      );
+      final rows = await db.query(
+        'sessions',
+        where: 'token_hash = ?',
+        whereArgs: [_hash(token)],
+        limit: 1,
+      );
+      if (rows.isEmpty) {
+        await clear();
+        return null;
+      }
+      final userId = rows.first['user_id'] as int;
+      final key = _wrapCipher(token)
+          .decrypt(rows.first['wrapped_key'] as Uint8List, 'session_key');
+      DataVault.unlock(userId, DataCipher(key));
+      final user = await AuthService().getUser(userId);
+      if (user == null) await clear();
+      return user;
+    } catch (_) {
+      // Una sesión ilegible se descarta: solo hay que volver a entrar.
+      await clear();
+      return null;
+    }
+  }
+
+  /// Hay una sesión recordada en este dispositivo.
+  Future<bool> hasSavedSession() async => await _storedToken() != null;
+
+  /// Olvida la sesión de este dispositivo (en el almacenamiento y en la
+  /// base).
   Future<void> clear() async {
+    try {
+      final token = await _storedToken();
+      if (token != null) {
+        final db = await _helper.database;
+        await db.delete(
+          'sessions',
+          where: 'token_hash = ?',
+          whereArgs: [_hash(token)],
+        );
+      }
+    } catch (_) {}
     try {
       await _storage.delete(key: _key);
     } catch (_) {}

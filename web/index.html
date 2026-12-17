@@ -17,6 +17,16 @@
   <base href="$FLUTTER_BASE_HREF">
 
   <meta charset="UTF-8">
+  <!--
+    Política de seguridad de contenido: solo se carga código, estilos,
+    fuentes y datos del propio sitio. GitHub Pages no permite enviar
+    cabeceras, así que va aquí. 'wasm-unsafe-eval' es necesario para
+    CanvasKit y SQLite (WebAssembly); 'unsafe-inline' en estilos, porque
+    Flutter los inserta al dibujar. frame-ancestors no funciona en una
+    etiqueta meta: la protección contra iframes está en carga.js.
+  -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'none'">
+  <meta name="referrer" content="no-referrer">
   <meta content="IE=Edge" http-equiv="X-UA-Compatible">
   <meta name="description" content="NuevoDia: organiza tus ingresos, gastos y metas de ahorro. Tus datos se quedan en tu dispositivo.">
   <meta name="theme-color" content="#168B70">
@@ -101,15 +111,9 @@
     For more details:
     * https://docs.flutter.dev/platform-integration/web/initialization
   -->
+  <!-- Va antes que la app: si la página está dentro de un iframe de otro
+       sitio, no la carga (protección contra clickjacking). -->
+  <script src="carga.js"></script>
   <script src="flutter_bootstrap.js" async></script>
-  <script>
-    // Quita la pantalla de carga cuando Flutter ya dibujó la app.
-    window.addEventListener('flutter-first-frame', function () {
-      var carga = document.getElementById('carga');
-      if (!carga) return;
-      carga.style.opacity = '0';
-      setTimeout(function () { carga.remove(); }, 300);
-    });
-  </script>
 </body>
 </html>

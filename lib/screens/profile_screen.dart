@@ -261,6 +261,12 @@ class _ChangePasswordFormState extends State<ChangePasswordForm> {
         currentPassword: _current.text,
         newPassword: _new.text,
       );
+      // Cambiar la contraseña cierra las sesiones recordadas; si este
+      // dispositivo tenía una, se crea otra para no sacar al usuario.
+      final session = SessionService();
+      if (await session.hasSavedSession()) {
+        await session.save(app.currentUser.id);
+      }
       if (mounted) Navigator.pop(context, true);
     } catch (e) {
       if (mounted) setState(() => _error = friendlyError(e));
@@ -343,9 +349,9 @@ class DataLocationNotice extends StatelessWidget {
             child: Text(
               'Tus datos se guardan solo en este dispositivo (en la web, '
               'dentro de este navegador). No se envían a ningún servidor. '
-              'La contraseña evita que otras cuentas de la app los vean, '
-              'pero no los cifra: quien use este equipo podría leerlos. '
-              'Si borras los datos del navegador se pierden, así que '
+              'Se guardan cifrados con una clave que solo se abre con tu '
+              'contraseña. Si la olvidas no hay forma de recuperarlos, y si '
+              'borras los datos del navegador se pierden, así que '
               'exporta un respaldo de vez en cuando.',
               style: TextStyle(
                 fontSize: 13,
