@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:file_selector/file_selector.dart';
 import 'package:path_provider/path_provider.dart';
@@ -9,19 +10,19 @@ import 'pick_text_file.dart';
 
 const String _folder = 'respaldo';
 
-Future<FileSaveResult> saveTextFile(
+Future<FileSaveResult> saveFile(
   String fileName,
-  String content, {
+  Uint8List bytes, {
+  required String mimeType,
   required String subject,
 }) async {
   final folder = Directory('${(await getTemporaryDirectory()).path}/$_folder');
   await folder.create(recursive: true);
   final file = File('${folder.path}/$fileName');
-  // El BOM hace que Excel abra el CSV con tildes y eñes correctas.
-  await file.writeAsString('\uFEFF$content', flush: true);
+  await file.writeAsBytes(bytes, flush: true);
   final result = await SharePlus.instance.share(
     ShareParams(
-      files: [XFile(file.path, mimeType: 'text/csv')],
+      files: [XFile(file.path, mimeType: mimeType)],
       subject: subject,
       title: subject,
     ),

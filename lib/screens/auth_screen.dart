@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../services/auth_service.dart';
+import '../services/device_auth.dart';
 import '../services/session_service.dart';
 import '../state/app_state.dart';
 import '../theme/app_theme.dart';
@@ -31,10 +32,14 @@ class _AuthScreenState extends State<AuthScreen> {
   bool _obscurePassword = true;
   bool _rememberEmail = true;
 
-  /// Mantener la sesión abierta en este dispositivo. Desmarcado por
-  /// defecto: en un computador compartido nadie queda con la sesión abierta
-  /// sin haberlo pedido.
-  bool _keepSession = false;
+  /// El teléfono tiene huella o PIN para volver a entrar.
+  bool _deviceAuth = false;
+
+  /// Hay una sesión guardada que se abre con la huella o el PIN.
+  bool _canQuickEnter = false;
+
+  /// Entrar con la huella la próxima vez.
+  bool _useDeviceAuth = true;
   bool _emailLoading = true;
   String? _error;
   String? _storageWarning;
@@ -78,6 +83,50 @@ class _AuthScreenState extends State<AuthScreen> {
     } finally {
       if (mounted) setState(() => _emailLoading = false);
     }
+    await _prepareDeviceAuth();
+  }
+
+  /// Si la última vez se eligió entrar con huella, la pide de una vez.
+  Future<void> _prepareDeviceAuth() async {
+    final available = await DeviceAuth.instance.isAvailable();
+    if (!available) {
+      // En la web, o si el teléfono ya no tiene huella ni PIN, una sesión
+      // guardada se podría abrir sin comprobar quién es.
+      await _session.clear();
+      return;
+    }
+    final saved = await _session.hasSavedSession();
+    if (!mounted) return;
+    setState(() {
+      _deviceAuth = true;
+      _canQuickEnter = saved;
+    });
+    if (saved) await _enterWithDevice();
+  }
+
+  Future<void> _enterWithDevice() async {
+    if (_loading) return;
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    final app = AppScope.read(context);
+    try {
+      if (!await DeviceAuth.instance.authenticate()) return;
+      final user = await _session.restore();
+      if (user != null) {
+        app.signIn(user);
+      } else if (mounted) {
+        setState(() {
+          _canQuickEnter = false;
+          _error = 'Por seguridad, escribe tu contraseña esta vez.';
+        });
+      }
+    } catch (e) {
+      if (mounted) setState(() => _error = friendlyError(e));
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
   }
 
   /// Si se pidió, guarda el correo y la sesión (para no tener que volver a
@@ -87,15 +136,15 @@ class _AuthScreenState extends State<AuthScreen> {
       await _session.rememberEmail(
         _rememberEmail ? _emailController.text.trim().toLowerCase() : null,
       );
-      if (_keepSession) {
+      if (_deviceAuth && _useDeviceAuth) {
         await _session.save(userId);
       } else {
         await _session.clear();
       }
       return null;
     } catch (_) {
-      return 'Iniciaste sesión, pero este navegador no permitió recordar tu '
-          'correo ni la sesión. Tendrás que volver a entrar la próxima vez.';
+      return 'Iniciaste sesión, pero no se pudo recordar tu correo ni la '
+          'entrada con huella. La próxima vez escribe tu contraseña.';
     }
   }
 
@@ -159,7 +208,7 @@ class _AuthScreenState extends State<AuthScreen> {
         context: context,
         builder: (_) => const _SunWelcomeDialog(),
       );
-      app.signIn(user, keepSession: _keepSession && warning == null);
+      app.signIn(user);
     } catch (e) {
       if (mounted) setState(() => _error = friendlyError(e));
     } finally {
@@ -373,27 +422,27 @@ class _AuthScreenState extends State<AuthScreen> {
                                   title: const Text('Recordar mi correo'),
                                   dense: true,
                                 ),
-                                CheckboxListTile(
-                                  contentPadding: EdgeInsets.zero,
-                                  controlAffinity:
-                                      ListTileControlAffinity.leading,
-                                  value: _keepSession,
-                                  onChanged: busy
-                                      ? null
-                                      : (value) => setState(
-                                          () => _keepSession = value ?? false,
-                                        ),
-                                  title: const Text(
-                                    'Mantener la sesión iniciada (30 días)',
+                                if (_deviceAuth)
+                                  CheckboxListTile(
+                                    contentPadding: EdgeInsets.zero,
+                                    controlAffinity:
+                                        ListTileControlAffinity.leading,
+                                    value: _useDeviceAuth,
+                                    onChanged: busy
+                                        ? null
+                                        : (value) => setState(
+                                            () =>
+                                                _useDeviceAuth = value ?? false,
+                                          ),
+                                    title: const Text(
+                                      'Entrar con huella o PIN la próxima vez',
+                                    ),
+                                    subtitle: const Text(
+                                      'Usa la seguridad de tu celular. Quien '
+                                      'pueda desbloquearlo podrá entrar.',
+                                    ),
+                                    dense: true,
                                   ),
-                                  subtitle: const Text(
-                                    'No la marques en un computador '
-                                    'compartido. Sin marcarla, la sesión se '
-                                    'cierra al recargar o tras 15 minutos '
-                                    'sin uso.',
-                                  ),
-                                  dense: true,
-                                ),
                                 if (_storageWarning != null)
                                   Text(
                                     _storageWarning!,
@@ -432,6 +481,16 @@ class _AuthScreenState extends State<AuthScreen> {
                                           ),
                                   ),
                                 ),
+                                if (_canQuickEnter && !_isRegister) ...[
+                                  const SizedBox(height: 10),
+                                  OutlinedButton.icon(
+                                    onPressed: busy ? null : _enterWithDevice,
+                                    icon: const Icon(Icons.fingerprint),
+                                    label: const Text(
+                                      'Entrar con huella o PIN',
+                                    ),
+                                  ),
+                                ],
                                 const SizedBox(height: 10),
                                 TextButton(
                                   onPressed: busy ? null : _toggleMode,

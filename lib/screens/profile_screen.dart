@@ -5,6 +5,7 @@ import '../services/auth_service.dart';
 import '../services/balance_service.dart';
 import '../services/data_export_service.dart';
 import '../services/data_import_service.dart';
+import '../services/device_auth.dart';
 import '../services/session_service.dart';
 import '../state/app_state.dart';
 import '../utils/error_message.dart';
@@ -26,7 +27,36 @@ class ProfileScreen extends StatefulWidget {
 
 class _ProfileScreenState extends State<ProfileScreen> {
   bool _exporting = false;
+
+  /// `null` si el teléfono no tiene huella ni PIN (o en la web).
+  bool? _quickUnlock;
   bool _importing = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadQuickUnlock();
+  }
+
+  Future<void> _loadQuickUnlock() async {
+    if (!await DeviceAuth.instance.isAvailable()) return;
+    final saved = await SessionService().hasSavedSession();
+    if (mounted) setState(() => _quickUnlock = saved);
+  }
+
+  Future<void> _setQuickUnlock(bool enabled) async {
+    final userId = AppScope.read(context).currentUser.id;
+    try {
+      if (enabled) {
+        await SessionService().save(userId);
+      } else {
+        await SessionService().clear();
+      }
+      if (mounted) setState(() => _quickUnlock = enabled);
+    } catch (e) {
+      if (mounted) showAppMessage(context, friendlyError(e));
+    }
+  }
 
   Future<void> _export() async {
     final app = AppScope.read(context);
@@ -34,7 +64,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
     try {
       final csv = await DataExportService().buildCsv(app.currentUser.id);
       final today = DateTime.now().toIso8601String().split('T').first;
-      final result = await saveTextFile(
+      final result = await saveCsvFile(
         'nuevodia-respaldo-$today.csv',
         csv,
         subject: 'Respaldo de NuevoDia ($today)',
@@ -263,6 +293,16 @@ class _ProfileScreenState extends State<ProfileScreen> {
           Card(
             child: Column(
               children: [
+                if (_quickUnlock case final enabled?)
+                  SwitchListTile(
+                    secondary: const Icon(Icons.fingerprint),
+                    title: const Text('Entrar con huella o PIN'),
+                    subtitle: const Text(
+                      'La app se bloquea al salir o tras 5 minutos sin uso.',
+                    ),
+                    value: enabled,
+                    onChanged: _setQuickUnlock,
+                  ),
                 ListTile(
                   leading: const Icon(Icons.password_outlined),
                   title: const Text('Cambiar contraseña'),

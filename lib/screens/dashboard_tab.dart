@@ -4,6 +4,7 @@ import '../models/category.dart';
 import '../models/expense.dart';
 import '../models/income.dart';
 import '../models/monthly_summary.dart';
+import '../services/analysis_service.dart';
 import '../services/expense_service.dart';
 import '../services/income_service.dart';
 import '../services/summary_service.dart';
@@ -18,7 +19,9 @@ import '../widgets/forms/expense_form.dart';
 import '../widgets/forms/income_form.dart';
 import '../widgets/forms/opening_balance_form.dart';
 import '../widgets/skeleton.dart';
+import '../widgets/update_banner.dart';
 import 'home_shell.dart';
+import 'report_screen.dart';
 
 /// Un gasto o un ingreso, para mezclarlos en "Últimos movimientos".
 typedef _Movement = ({DateTime date, Income? income, Expense? expense});
@@ -39,6 +42,12 @@ class _DashboardTabState extends State<DashboardTab>
   List<_Movement> _movements = const [];
   String? _error;
 
+  /// Los primeros días del mes se ofrece el informe del anterior.
+  bool _lastMonthClosed = false;
+
+  static DateTime _previousMonth(DateTime month) =>
+      DateTime(month.year, month.month - 1);
+
   @override
   Future<void> reload() async {
     final app = AppScope.read(context);
@@ -49,8 +58,15 @@ class _DashboardTabState extends State<DashboardTab>
         ExpenseService().getExpenses(app.currentUser.id, app.month),
         IncomeService().getIncomes(app.currentUser.id, month: app.month),
       ]);
+      final report = DateTime.now().day <= 7
+          ? await AnalysisService().getReport(
+              app.currentUser.id,
+              _previousMonth(app.month),
+            )
+          : null;
       if (!mounted || key != loadKey) return;
       setState(() {
+        _lastMonthClosed = (report?.movementCount ?? 0) > 0;
         _summary = results[0] as MonthlySummary;
         _movements = <_Movement>[
           for (final e in results[1] as List<Expense>)
@@ -119,6 +135,7 @@ class _DashboardTabState extends State<DashboardTab>
     return AppListView(
       onRefresh: reload,
       children: [
+        const UpdateBanner(),
         Text(
           '¡Hola, ${app.currentUser.firstName}!',
           style: const TextStyle(fontSize: 24, fontWeight: FontWeight.bold),
@@ -135,6 +152,26 @@ class _DashboardTabState extends State<DashboardTab>
           isCurrentMonth: isCurrentMonth,
           onSetOpening: _setOpeningBalance,
         ),
+        if (isCurrentMonth && _lastMonthClosed)
+          Padding(
+            padding: const EdgeInsets.only(top: 12),
+            child: Card(
+              margin: EdgeInsets.zero,
+              child: ListTile(
+                leading: const Icon(
+                  Icons.description_outlined,
+                  color: AppColors.brand,
+                ),
+                title: Text(
+                  'Tu informe de ${monthLabel(_previousMonth(app.month)).toLowerCase()} '
+                  'está listo',
+                ),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () =>
+                    openMonthlyReport(context, _previousMonth(app.month)),
+              ),
+            ),
+          ),
         const SizedBox(height: 16),
         Text(
           isCurrentMonth ? 'Este mes' : monthLabel(app.month),
