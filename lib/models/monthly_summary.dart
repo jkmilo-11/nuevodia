@@ -1,3 +1,4 @@
+import 'balance.dart';
 import 'category.dart';
 
 class CategoryTotal {
@@ -13,9 +14,8 @@ class CategoryTotal {
 class MonthlySummary {
   const MonthlySummary({
     required this.month,
-    required this.grossIncome,
-    required this.deductions,
-    required this.netIncome,
+    required this.activeIncome,
+    required this.passiveIncome,
     required this.totalExpenses,
     required this.netSavings,
     required this.categoryTotals,
@@ -23,12 +23,12 @@ class MonthlySummary {
     required this.completedGoals,
     required this.totalSaved,
     required this.totalGoalAmount,
+    required this.balance,
   });
 
   final DateTime month;
-  final double grossIncome;
-  final double deductions;
-  final double netIncome;
+  final double activeIncome;
+  final double passiveIncome;
   final double totalExpenses;
 
   /// Dinero apartado en metas durante el mes (aportes menos retiros).
@@ -41,21 +41,27 @@ class MonthlySummary {
   final double totalSaved;
   final double totalGoalAmount;
 
-  /// Lo que queda después de gastos y del dinero apartado en metas.
-  double get availableMoney => netIncome - totalExpenses - netSavings;
+  /// Saldo acumulado al terminar el mes (o hasta hoy, en el mes en curso).
+  final Balance balance;
+
+  double get totalIncome => activeIncome + passiveIncome;
+
+  /// Lo que sobró de los ingresos del mes, después de los gastos y del
+  /// dinero apartado en metas. No incluye lo que venía de meses anteriores.
+  double get monthResult => totalIncome - totalExpenses - netSavings;
 
   double get needsExpenses => _groupTotal(BudgetGroup.needs);
   double get wantsExpenses => _groupTotal(BudgetGroup.wants);
 
-  double get needsLimit => netIncome * 0.50;
-  double get wantsLimit => netIncome * 0.30;
-  double get savingsTarget => netIncome * 0.20;
+  double get needsLimit => totalIncome * 0.50;
+  double get wantsLimit => totalIncome * 0.30;
+  double get savingsTarget => totalIncome * 0.20;
 
-  /// Ahorro que todavía cabe este mes sin pasar del dinero disponible.
+  /// Ahorro que todavía cabe este mes sin pasar de lo que sobra.
   double get suggestedSavings {
     final pending = savingsTarget - netSavings;
-    if (pending <= 0 || availableMoney <= 0) return 0;
-    return pending < availableMoney ? pending : availableMoney;
+    if (pending <= 0 || monthResult <= 0) return 0;
+    return pending < monthResult ? pending : monthResult;
   }
 
   double get savingsProgress => totalGoalAmount > 0

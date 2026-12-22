@@ -11,6 +11,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:nuevodia/database/database_helper.dart';
+import 'package:nuevodia/models/income.dart';
 import 'package:nuevodia/services/auth_service.dart';
 import 'package:nuevodia/services/crypto/data_cipher.dart';
 import 'package:nuevodia/services/crypto/data_vault.dart';
@@ -167,9 +168,8 @@ void main() {
       );
       await IncomeService().saveIncome(
         userId: userId,
-        month: '2026-12',
-        grossIncome: 1000,
-        deductions: 0,
+        date: DateTime(2026, 12),
+        amount: 1000,
       );
       DataVault.lockAll();
       AuthService.pbkdf2Iterations = 2000;
@@ -183,7 +183,7 @@ void main() {
         (await db.query('users')).single['password_hash'] as String,
         startsWith('nd2\$2000\$'),
       );
-      expect(await IncomeService().getMonthNetTotal(userId, '2026-12'), 1000);
+      expect(await _incomeTotal(userId, DateTime(2026, 12)), 1000);
     });
 
     test(
@@ -261,9 +261,8 @@ void main() {
       );
       await IncomeService().saveIncome(
         userId: userId,
-        month: '2026-12',
-        grossIncome: 1000,
-        deductions: 0,
+        date: DateTime(2026, 12),
+        amount: 1000,
       );
 
       await expectLater(
@@ -281,16 +280,18 @@ void main() {
       final userId = await _createUser();
       await IncomeService().saveIncome(
         userId: userId,
-        month: '2026-12',
-        grossIncome: 1500.5,
-        deductions: 0,
+        date: DateTime(2026, 12),
+        amount: 1500.5,
         description: 'Salario; diciembre',
       );
 
       final csv = await DataExportService().buildCsv(userId);
       final lines = csv.split('\r\n');
       expect(lines.first, 'Tipo;Fecha;Categoría o meta;Descripción;Monto');
-      expect(lines[1], 'Ingreso neto;2026-12;;"Salario; diciembre";1500,50');
+      expect(
+        lines[1],
+        'Ingreso activo;2026-12-01;;"Salario; diciembre";1500,50',
+      );
     });
 
     test(
@@ -482,7 +483,8 @@ void main() {
       );
       final december = await service.getExpenses(userId, DateTime(2026, 12));
       expect(december.map((e) => e.description), ['Mercado']);
-      expect(await service.getMonthlyTotal(userId, DateTime(2026, 11)), 3000);
+      final november = await service.getExpenses(userId, DateTime(2026, 11));
+      expect(november.single.amount, 3000);
     });
   });
 
@@ -491,9 +493,8 @@ void main() {
       final userId = await _createUser();
       await IncomeService().saveIncome(
         userId: userId,
-        month: '2026-12',
-        grossIncome: 1000000,
-        deductions: 0,
+        date: DateTime(2026, 12),
+        amount: 1000000,
       );
       await ExpenseService().saveExpense(
         userId: userId,
@@ -527,10 +528,10 @@ void main() {
         userId,
         DateTime(2026, 12),
       );
-      expect(summary.netIncome, 1000000);
+      expect(summary.totalIncome, 1000000);
       expect(summary.totalExpenses, 750000);
       expect(summary.netSavings, 100000);
-      expect(summary.availableMoney, 150000);
+      expect(summary.monthResult, 150000);
       expect(summary.needsExpenses, 400000);
       expect(summary.wantsExpenses, 350000);
       expect(summary.suggestedSavings, 100000);
@@ -547,21 +548,19 @@ void main() {
       final userId = await _createUser();
       await service.saveIncome(
         userId: userId,
-        month: '2026-12',
-        grossIncome: 4500000,
-        deductions: 450000,
+        date: DateTime(2026, 12),
+        amount: 4050000,
         description: 'Salario',
       );
       await service.saveIncome(
         userId: userId,
-        month: '2026-12',
-        grossIncome: 100,
-        deductions: 0,
+        date: DateTime(2026, 12),
+        amount: 100,
       );
 
       final incomes = await service.getIncomes(userId);
       expect(incomes, hasLength(2));
-      expect(await service.getMonthNetTotal(userId, '2026-12'), 4050100);
+      expect(await _incomeTotal(userId, DateTime(2026, 12)), 4050100);
     });
   });
 
@@ -641,14 +640,16 @@ void main() {
       );
       expect(user!.name, 'Ana');
       final service = IncomeService();
-      expect(await service.getMonthNetTotal(1, '2026-11'), 900);
+      expect(await _incomeTotal(1, DateTime(2026, 11)), 900);
+      final migrated = (await service.getIncomes(1)).single;
+      expect(migrated.date, DateTime(2026, 11, 1));
+      expect(migrated.type, IncomeType.active);
       await service.saveIncome(
         userId: 1,
-        month: '2026-11',
-        grossIncome: 500,
-        deductions: 0,
+        date: DateTime(2026, 11),
+        amount: 500,
       );
-      expect(await service.getMonthNetTotal(1, '2026-11'), 1400);
+      expect(await _incomeTotal(1, DateTime(2026, 11)), 1400);
 
       // Lo ahorrado antes de la migración queda como un aporte.
       final history = await SavingsGoalService().getContributions(1, 1);
@@ -672,9 +673,8 @@ void main() {
       );
       await IncomeService().saveIncome(
         userId: userId,
-        month: '2026-12',
-        grossIncome: 7654321,
-        deductions: 0,
+        date: DateTime(2026, 12),
+        amount: 7654321,
         description: 'Salario confidencial',
       );
       await ExpenseService().saveExpense(
@@ -737,9 +737,8 @@ void main() {
       );
       await IncomeService().saveIncome(
         userId: userId,
-        month: '2026-12',
-        grossIncome: 1000,
-        deductions: 0,
+        date: DateTime(2026, 12),
+        amount: 1000,
       );
       DataVault.lockAll();
       await expectLater(
@@ -831,11 +830,10 @@ void main() {
       await expectLater(
         IncomeService().saveIncome(
           userId: userId,
-          month: '2026-13',
-          grossIncome: 10,
-          deductions: 0,
+          date: DateTime(2100),
+          amount: 10,
         ),
-        throwsA(isA<AppException>()),
+        throwsArgumentError,
       );
       await expectLater(
         ExpenseService().saveExpense(
@@ -863,6 +861,11 @@ void main() {
       );
     });
   });
+}
+
+Future<double> _incomeTotal(int userId, DateTime month) async {
+  final incomes = await IncomeService().getIncomes(userId, month: month);
+  return incomes.fold<double>(0, (sum, i) => sum + i.amount);
 }
 
 Future<String> pbkdf2ForTest(

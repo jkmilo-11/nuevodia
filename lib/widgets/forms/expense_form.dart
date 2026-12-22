@@ -2,10 +2,13 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../models/category.dart';
 import '../../models/expense.dart';
+import '../../services/balance_service.dart';
 import '../../services/expense_service.dart';
 import '../../state/app_state.dart';
-import '../../utils/input_limits.dart';
+import '../../utils/dates.dart';
 import '../../utils/error_message.dart';
+import '../../utils/input_limits.dart';
+import '../../utils/money.dart';
 import '../common.dart';
 import '../currency_input_formatter.dart';
 import 'form_shell.dart';
@@ -15,6 +18,8 @@ class ExpenseForm extends StatefulWidget {
   const ExpenseForm({super.key, this.expense, this.initialDate});
 
   final Expense? expense;
+
+  /// Mes que se está viendo, para proponer la fecha.
   final DateTime? initialDate;
 
   @override
@@ -33,20 +38,30 @@ class _ExpenseFormState extends State<ExpenseForm> {
   );
   late String _category =
       widget.expense?.category ?? ExpenseCategory.all.first.name;
-  late DateTime _date = widget.expense?.date ?? _defaultDate();
+  late DateTime _date =
+      widget.expense?.date ?? defaultDateFor(widget.initialDate);
   bool _saving = false;
   String? _error;
 
-  DateTime _defaultDate() {
-    final today = DateTime.now();
-    final initial = widget.initialDate;
-    // En un mes pasado, el gasto nuevo se propone en el último día de ese
-    // mes; en el mes actual, hoy.
-    if (initial == null ||
-        (initial.year == today.year && initial.month == today.month)) {
-      return DateTime(today.year, today.month, today.day);
-    }
-    return DateTime(initial.year, initial.month + 1, 0);
+  /// Avisa si el gasto deja el saldo en negativo. Se puede guardar igual:
+  /// un gasto que ya se hizo es real aunque falte registrar un ingreso.
+  Future<bool> _confirmOverspend(int userId, double amount) async {
+    final previous = widget.expense?.amount ?? 0;
+    if (amount <= previous) return true;
+    final balance = await BalanceService().getBalance(userId);
+    final available = balance.available + previous;
+    final missing = amount - available;
+    if (missing < 0.005) return true;
+    if (!mounted) return false;
+    return confirmAction(
+      context,
+      title: 'Este gasto supera tu saldo',
+      message:
+          'Tienes ${formatMoney(available)} y el gasto es de '
+          '${formatMoney(amount)}: te faltan ${formatMoney(missing)}. Si ya '
+          'lo hiciste, guárdalo y revisa si te falta registrar un ingreso.',
+      confirmLabel: 'Guardar igual',
+    );
   }
 
   @override
@@ -68,6 +83,7 @@ class _ExpenseFormState extends State<ExpenseForm> {
     final service = ExpenseService();
     try {
       final amount = parseCurrencyText(_amount.text)!;
+      if (!await _confirmOverspend(app.currentUser.id, amount)) return;
       final expense = widget.expense;
       if (expense == null) {
         await service.saveExpense(

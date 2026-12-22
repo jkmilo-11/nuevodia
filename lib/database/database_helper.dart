@@ -8,7 +8,7 @@ class DatabaseHelper {
 
   /// Versión actual del esquema. Cada cambio de tablas suma 1 y agrega su
   /// paso en [_migrations].
-  static const int schemaVersion = 4;
+  static const int schemaVersion = 5;
 
   /// Ruta de la base de datos. Las pruebas la cambian por una en memoria.
   @visibleForTesting
@@ -65,6 +65,7 @@ class DatabaseHelper {
     2: _migrateToVersion2,
     3: _migrateToVersion3,
     4: _migrateToVersion4,
+    5: _migrateToVersion5,
   };
 
   /// Tablas con datos de la cuenta que se guardan cifrados en la columna
@@ -75,6 +76,18 @@ class DatabaseHelper {
     'savings_goals',
     'savings_contributions',
   ];
+
+  /// Versión 5: cada ingreso tiene su fecha. Los que ya existían solo
+  /// guardaban el mes: quedan con el día 1 de ese mes.
+  static Future<void> _migrateToVersion5(Database db) async {
+    await db.execute(
+      "ALTER TABLE monthly_income ADD COLUMN date TEXT NOT NULL DEFAULT ''",
+    );
+    await db.execute("UPDATE monthly_income SET date = month || '-01'");
+    await db.execute(
+      'CREATE INDEX idx_income_user_date ON monthly_income(user_id, date)',
+    );
+  }
 
   /// Versión 4: datos cifrados por cuenta, sesiones con token e intentos
   /// fallidos de inicio de sesión que sobreviven a una recarga.

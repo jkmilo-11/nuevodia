@@ -12,19 +12,10 @@ abstract final class InputLimits {
   /// Las contraseñas muy largas solo sirven para hacer lento el hash.
   static const int password = 128;
 
-  static final RegExp _month = RegExp(r'^\d{4}-(0[1-9]|1[0-2])$');
-
   /// Lanza [AppException] si [value] pasa de [max] caracteres.
   static void check(String value, int max, String field) {
     if (value.length > max) {
       throw AppException('$field admite máximo $max caracteres.');
-    }
-  }
-
-  /// Comprueba que [month] tenga el formato `AAAA-MM`.
-  static void checkMonth(String month) {
-    if (!_month.hasMatch(month)) {
-      throw const AppException('El mes no es válido.');
     }
   }
 }

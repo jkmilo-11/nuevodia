@@ -1,6 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../state/app_state.dart';
 import '../utils/dates.dart';
+import '../utils/error_message.dart';
 import '../utils/money.dart';
 import 'currency_input_formatter.dart';
 
@@ -45,6 +47,46 @@ Future<bool> confirmAction(
     ),
   );
   return result == true;
+}
+
+/// Elimina un movimiento de una vez y ofrece deshacerlo. [restore] lo vuelve
+/// a guardar tal como estaba.
+Future<void> deleteWithUndo(
+  BuildContext context, {
+  required String message,
+  required Future<void> Function() delete,
+  required Future<void> Function() restore,
+}) async {
+  final app = AppScope.read(context);
+  final messenger = ScaffoldMessenger.of(context);
+  void show(SnackBar bar) => messenger
+    ..hideCurrentSnackBar()
+    ..showSnackBar(bar);
+
+  Future<void> undo() async {
+    try {
+      await restore();
+      app.dataChanged();
+    } catch (e) {
+      show(SnackBar(content: Text('No se pudo deshacer: ${friendlyError(e)}')));
+    }
+  }
+
+  try {
+    await delete();
+    app.dataChanged();
+    show(
+      SnackBar(
+        content: Text(message),
+        duration: const Duration(seconds: 6),
+        // Con una acción, el aviso se quedaría hasta que lo cierren.
+        persist: false,
+        action: SnackBarAction(label: 'Deshacer', onPressed: undo),
+      ),
+    );
+  } catch (e) {
+    show(SnackBar(content: Text(friendlyError(e))));
+  }
 }
 
 /// Limita el ancho del contenido para que se lea bien en pantallas

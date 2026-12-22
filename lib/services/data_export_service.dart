@@ -1,34 +1,64 @@
+import '../models/income.dart';
+import '../utils/dates.dart';
+import 'balance_service.dart';
 import 'expense_service.dart';
 import 'income_service.dart';
 import 'savings_goal_service.dart';
 
-/// Genera un respaldo en CSV con todos los datos de un usuario.
+/// Genera un respaldo en CSV con todos los datos de un usuario. Se puede
+/// volver a cargar con `DataImportService`.
 ///
 /// Se usa `;` como separador y coma decimal para que Excel en español
 /// abra el archivo con las columnas y los números correctos.
+/// Nombres de la columna "Tipo" del respaldo.
+abstract final class BackupRow {
+  static const List<String> header = [
+    'Tipo',
+    'Fecha',
+    'Categoría o meta',
+    'Descripción',
+    'Monto',
+  ];
+  static const String opening = 'Saldo inicial';
+  static const String activeIncome = 'Ingreso activo';
+  static const String passiveIncome = 'Ingreso pasivo';
+
+  /// Ingresos en los respaldos de la versión 1, con el mes en vez del día.
+  static const String legacyIncome = 'Ingreso neto';
+  static const String expense = 'Gasto';
+  static const String goal = 'Meta de ahorro (objetivo)';
+  static const String deposit = 'Aporte a meta';
+  static const String withdrawal = 'Retiro de meta';
+}
+
 class DataExportService {
   Future<String> buildCsv(int userId) async {
-    final rows = <List<String>>[
-      ['Tipo', 'Fecha', 'Categoría o meta', 'Descripción', 'Monto'],
-    ];
+    final rows = <List<String>>[BackupRow.header];
+
+    final opening = await BalanceService().getOpeningBalance(userId);
+    if (opening > 0) {
+      rows.add([BackupRow.opening, '', '', '', _number(opening)]);
+    }
 
     final incomes = (await IncomeService().getIncomes(userId)).reversed
         .toList();
     for (final income in incomes) {
       rows.add([
-        'Ingreso neto',
-        income.month,
+        income.type == IncomeType.passive
+            ? BackupRow.passiveIncome
+            : BackupRow.activeIncome,
+        dateKey(income.date),
         '',
         _text(income.description),
-        _number(income.netIncome),
+        _number(income.amount),
       ]);
     }
 
     final expenses = await ExpenseService().getAllExpenses(userId);
     for (final expense in expenses) {
       rows.add([
-        'Gasto',
-        _date(expense.date),
+        BackupRow.expense,
+        dateKey(expense.date),
         _text(expense.category),
         _text(expense.description),
         _number(expense.amount),
@@ -41,8 +71,8 @@ class DataExportService {
     for (final goal in goals) {
       final title = _text(goal.title);
       rows.add([
-        'Meta de ahorro (objetivo)',
-        _date(goal.targetDate),
+        BackupRow.goal,
+        dateKey(goal.targetDate),
         title,
         '',
         _number(goal.targetAmount),
@@ -53,8 +83,8 @@ class DataExportService {
       )).reversed;
       for (final movement in movements) {
         rows.add([
-          movement.isWithdrawal ? 'Retiro de meta' : 'Aporte a meta',
-          _date(movement.date),
+          movement.isWithdrawal ? BackupRow.withdrawal : BackupRow.deposit,
+          dateKey(movement.date),
           title,
           '',
           _number(movement.amount),
@@ -64,11 +94,6 @@ class DataExportService {
 
     return rows.map((row) => row.map(_escape).join(';')).join('\r\n');
   }
-
-  static String _date(DateTime date) =>
-      '${date.year.toString().padLeft(4, '0')}-'
-      '${date.month.toString().padLeft(2, '0')}-'
-      '${date.day.toString().padLeft(2, '0')}';
 
   static String _number(double number) {
     final text = number == number.roundToDouble()

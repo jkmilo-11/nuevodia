@@ -7,11 +7,25 @@ enum FileSaveResult {
   /// Se descargó como archivo (web).
   downloaded,
 
-  /// Se copió al portapapeles (plataformas sin descarga directa).
-  copiedToClipboard,
+  /// Se abrió el menú para enviarlo por correo o guardarlo (teléfono).
+  shared,
+
+  /// El usuario cerró el menú sin enviarlo.
+  cancelled,
 }
 
-/// Entrega [content] al usuario: en web lo descarga como [fileName]; en
-/// las demás plataformas lo copia al portapapeles.
-Future<FileSaveResult> saveTextFile(String fileName, String content) =>
-    impl.saveTextFile(fileName, content);
+/// Entrega [content] al usuario: en web lo descarga como [fileName]; en el
+/// teléfono abre el menú para enviarlo por correo, con [subject] de asunto.
+Future<FileSaveResult> saveTextFile(
+  String fileName,
+  String content, {
+  required String subject,
+}) => impl.saveTextFile(fileName, content, subject: subject);
+
+/// Contenido del archivo que elija el usuario, o `null` si cancela. Lanza
+/// una `AppException` si pesa más de [maxBytes] o no es texto.
+Future<String?> pickTextFile({required int maxBytes}) =>
+    impl.pickTextFile(maxBytes: maxBytes);
+
+/// Borra las copias sin cifrar que quedan al enviar o abrir un respaldo.
+Future<void> deleteTemporaryFiles() => impl.deleteTemporaryFiles();

@@ -1,10 +1,10 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../state/app_state.dart';
+import '../theme/app_theme.dart';
 import '../widgets/common.dart';
-import '../widgets/forms/expense_form.dart';
+import '../widgets/forms/add_movement.dart';
 import '../widgets/forms/goal_forms.dart';
-import '../widgets/forms/income_form.dart';
 import 'analysis_tab.dart';
 import 'dashboard_tab.dart';
 import 'expenses_tab.dart';
@@ -91,52 +91,83 @@ class _HomeShellState extends State<HomeShell> {
     ),
   ];
 
-  void _goTo(int index) => setState(() => _index = index);
+  void _goTo(int index) => setState(() {
+    _index = index;
+    _menuOpen = false;
+  });
 
-  /// Evita que un doble toque en el botón flotante abra dos formularios
-  /// (y se guarde dos veces lo mismo).
+  /// El botón + de Inicio está desplegado.
+  bool _menuOpen = false;
+
+  /// Evita que un doble toque abra dos formularios (y se guarde dos veces
+  /// lo mismo).
   bool _adding = false;
 
-  Future<void> _add() async {
+  Future<void> _add(Future<void> Function(BuildContext) open) async {
     if (_adding) return;
     _adding = true;
+    setState(() => _menuOpen = false);
     try {
-      await _openAddForm();
+      await open(context);
     } finally {
       _adding = false;
     }
   }
 
-  Future<void> _openAddForm() async {
-    final app = AppScope.read(context);
-    final Widget form = switch (_index) {
-      2 => IncomeForm(initialMonth: app.month),
-      3 => const GoalForm(),
-      _ => ExpenseForm(initialDate: app.month),
-    };
-    final saved = await showFormSheet<bool>(context, form);
-    if (saved == true && mounted) {
-      showAppMessage(context, switch (_index) {
-        2 => 'Ingreso guardado.',
-        3 => 'Meta creada.',
-        _ => 'Gasto guardado.',
-      });
+  static Future<void> _addGoal(BuildContext context) async {
+    final saved = await showFormSheet<bool>(context, const GoalForm());
+    if (saved == true && context.mounted) {
+      showAppMessage(context, 'Meta creada.');
     }
   }
 
+  /// Inicio tiene el botón + con ingreso y gasto; Metas, el suyo. Gastos e
+  /// Ingresos son el historial: ahí solo se corrige o elimina.
   Widget? _fab() {
-    final label = switch (_index) {
-      0 || 1 => 'Gasto',
-      2 => 'Ingreso',
-      3 => 'Meta',
-      _ => null,
-    };
-    if (label == null) return null;
-    return FloatingActionButton.extended(
-      onPressed: _add,
-      icon: const Icon(Icons.add),
-      label: Text(label),
-      tooltip: 'Agregar ${label.toLowerCase()}',
+    if (_index == 3) {
+      return FloatingActionButton.extended(
+        onPressed: () => _add(_addGoal),
+        icon: const Icon(Icons.add),
+        label: const Text('Meta'),
+        tooltip: 'Agregar meta',
+      );
+    }
+    if (_index != 0) return null;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.end,
+      children: [
+        if (_menuOpen) ...[
+          FloatingActionButton.extended(
+            heroTag: null,
+            backgroundColor: AppColors.income,
+            foregroundColor: Colors.white,
+            onPressed: () => _add(addIncome),
+            icon: const Icon(Icons.add),
+            label: const Text('Ingreso'),
+            tooltip: 'Agregar ingreso',
+          ),
+          const SizedBox(height: 12),
+          FloatingActionButton.extended(
+            heroTag: null,
+            // Más oscuro que el naranja de los gráficos, para que el texto
+            // blanco se lea bien.
+            backgroundColor: const Color(0xFFB35900),
+            foregroundColor: Colors.white,
+            onPressed: () => _add(addExpense),
+            icon: const Icon(Icons.add),
+            label: const Text('Gasto'),
+            tooltip: 'Agregar gasto',
+          ),
+          const SizedBox(height: 12),
+        ],
+        FloatingActionButton(
+          heroTag: null,
+          onPressed: () => setState(() => _menuOpen = !_menuOpen),
+          tooltip: _menuOpen ? 'Cerrar' : 'Agregar',
+          child: Icon(_menuOpen ? Icons.close : Icons.add),
+        ),
+      ],
     );
   }
 
@@ -162,7 +193,23 @@ class _HomeShellState extends State<HomeShell> {
           MonthSelector(month: app.month, onChanged: app.setMonth),
         if (destination.showsMonth) const Divider(height: 1),
         Expanded(
-          child: IndexedStack(index: _index, children: tabs),
+          child: Stack(
+            children: [
+              IndexedStack(index: _index, children: tabs),
+              // Con el botón + desplegado, tocar fuera lo cierra.
+              if (_menuOpen)
+                Positioned.fill(
+                  child: Semantics(
+                    label: 'Cerrar opciones',
+                    button: true,
+                    child: GestureDetector(
+                      onTap: () => setState(() => _menuOpen = false),
+                      child: const ColoredBox(color: Colors.black38),
+                    ),
+                  ),
+                ),
+            ],
+          ),
         ),
       ],
     );
@@ -170,7 +217,7 @@ class _HomeShellState extends State<HomeShell> {
     // Botón "atrás" de Android (o gesto atrás): desde otra pestaña vuelve a
     // Inicio en lugar de cerrar la app de golpe.
     return PopScope(
-      canPop: _index == 0,
+      canPop: _index == 0 && !_menuOpen,
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop) _goTo(0);
       },

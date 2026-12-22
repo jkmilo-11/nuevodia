@@ -8,6 +8,7 @@ import '../theme/app_theme.dart';
 import '../utils/error_message.dart';
 import '../utils/money.dart';
 import '../widgets/common.dart';
+import '../widgets/skeleton.dart';
 import '../widgets/financial_charts.dart';
 
 /// Recomendaciones y presupuesto 50/30/20 del mes, en una sola pantalla.
@@ -53,7 +54,7 @@ class _AnalysisTabState extends State<AnalysisTab>
               actionLabel: 'Reintentar',
               onAction: reload,
             )
-          : const Center(child: CircularProgressIndicator());
+          : Skeleton.list();
     }
 
     final tips = SummaryService().recommendations(summary);
@@ -78,12 +79,12 @@ class _AnalysisTabState extends State<AnalysisTab>
         const SizedBox(height: 16),
         const _SectionTitle('Presupuesto 50/30/20'),
         Text(
-          'Una guía sencilla: la mitad de tu ingreso neto para lo necesario, '
+          'Una guía sencilla: la mitad de lo que entra para lo necesario, '
           'un 30 % para gustos y un 20 % para ahorrar.',
           style: TextStyle(color: Colors.grey.shade700),
         ),
         const SizedBox(height: 8),
-        if (summary.netIncome <= 0)
+        if (summary.totalIncome <= 0)
           const Card(
             child: ListTile(
               leading: Icon(Icons.info_outline),

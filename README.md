@@ -1,8 +1,8 @@
 # NuevoDia
 
-**NuevoDia** es una aplicación de finanzas personales hecha con **Flutter**. Sirve para registrar los ingresos y gastos del mes, crear metas de ahorro y recibir un presupuesto y recomendaciones según cómo se está usando el dinero.
+**NuevoDia** es una aplicación de finanzas personales hecha con **Flutter**. Sirve para llevar el control diario de lo que entra y lo que sale, saber cuánto dinero queda disponible y crear metas de ahorro.
 
-Los datos se guardan en una base de datos **SQLite local**, así que la app funciona sin servidor ni conexión a internet. En la web quedan dentro del navegador: si se borran los datos del navegador se pierden, por eso la app permite exportar un respaldo en CSV.
+Los datos se guardan en una base de datos **SQLite local**, así que la app funciona sin servidor ni conexión a internet. En la web quedan dentro del navegador: si se borran los datos del navegador se pierden, por eso la app permite guardar un respaldo en CSV y volver a importarlo.
 
 **Pruébala en línea:** [jkmilo-11.github.io/nuevodia](https://jkmilo-11.github.io/nuevodia/) (se publica sola desde `main` con GitHub Actions).
 
@@ -22,11 +22,14 @@ Los datos se guardan en una base de datos **SQLite local**, así que la app func
 - **Cuentas de usuario**: registro con confirmación de contraseña (mínimo 8 caracteres con letras y números) e inicio de sesión. Las contraseñas se procesan con PBKDF2-HMAC-SHA256 (600.000 iteraciones) y sal aleatoria, y tras 5 intentos fallidos hay una espera creciente que no se reinicia al recargar. La sesión se mantiene 30 días solo si el usuario lo pide; si no, se cierra al recargar o tras 15 minutos sin uso.
 - **Datos cifrados**: cada cuenta tiene una clave de datos (AES-256-GCM) que solo se abre con la contraseña. Montos, descripciones, categorías, metas y el nombre se guardan cifrados; en claro quedan el correo, las fechas y el mes, que se usan para buscar. Si se olvida la contraseña, los datos no se pueden recuperar.
 - **Mes a mes**: un selector «‹ Diciembre 2026 ›» permite revisar cualquier mes anterior en el inicio, los gastos, los ingresos y el análisis.
-- **Ingresos**: varios ingresos por mes (salario, trabajos extra…), con deducciones opcionales y cálculo del ingreso neto.
-- **Gastos**: registro por categoría, descripción, valor y fecha (no se permiten fechas futuras), con filtro por categoría, edición y borrado.
+- **Saldo disponible**: saldo inicial + ingresos − gastos − lo apartado en metas. Se acumula de un mes a otro.
+- **Botón +**: en Inicio, para registrar un ingreso o un gasto.
+- **Ingresos**: cada uno con su fecha y su tipo, activo (se trabaja para ganarlo) o pasivo (llega sin trabajar).
+- **Gastos**: por categoría, descripción, valor y fecha. Para registrar el primero hace falta un ingreso o un saldo inicial, y la app avisa si un gasto supera el saldo.
+- **Historial**: Gastos e Ingresos agrupan los movimientos por día, con búsqueda, filtros, edición y borrado que se puede deshacer.
 - **Metas de ahorro**: aportes y retiros con fecha e historial; cada movimiento se puede eliminar. Lo ahorrado en el mes se descuenta del dinero disponible.
 - **Análisis**: recomendaciones según los números del mes y presupuesto 50/30/20. Cada categoría pertenece a necesidades o deseos.
-- **Mi perfil**: exportar un respaldo CSV (se abre en Excel), cambiar la contraseña, cerrar sesión y borrar la cuenta con todos sus datos.
+- **Mi perfil**: saldo inicial, respaldo CSV (en el teléfono se envía por correo; en la web se descarga), importar un respaldo sin repetir movimientos, cambiar la contraseña, cerrar sesión y borrar la cuenta con todos sus datos.
 - **Formato colombiano**: montos como `$ 4.050.000`, fechas y calendario en español.
 - **Diseño adaptable**: barra de navegación inferior en el teléfono y lateral en pantallas anchas, con el contenido centrado.
 
@@ -37,6 +40,7 @@ Los datos se guardan en una base de datos **SQLite local**, así que la app func
 | Lenguaje y framework | Dart, Flutter (Material 3), `intl` para el formato en español |
 | Base de datos | SQLite con `sqflite` (móvil y escritorio) y `sqflite_common_ffi_web` (web, con WebAssembly) |
 | Seguridad | PBKDF2-HMAC-SHA256 (Web Crypto en el navegador, `crypto` en otras plataformas), AES-256-GCM (`pointycastle`), `flutter_secure_storage`, política de seguridad de contenido en `web/index.html` |
+| Archivos | `share_plus` (enviar el respaldo) y `file_selector` (importarlo) |
 | Gráficos | `fl_chart` |
 | Calidad | `flutter_test` (servicios, widgets y flujo completo), `flutter_lints`, GitHub Actions |
 
@@ -117,9 +121,12 @@ Las pruebas usan una base de datos SQLite en memoria, así que no tocan los dato
 
 ## Próximos pasos
 
+- Bloqueo a los 5 minutos y desbloqueo con huella.
+- Análisis por día e informe mensual.
+- Leer recibos y facturas electrónicas con la cámara.
+- Inicio de sesión con Google.
 - Mostrar la evolución de varios meses en un mismo gráfico.
 - Categorías creadas por el usuario.
-- Sincronización opcional en la nube para usar la misma cuenta en varios dispositivos y recuperar la contraseña por correo.
 
 ## Autor
 

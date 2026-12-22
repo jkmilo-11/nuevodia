@@ -1,19 +1,34 @@
+/// De dónde viene un ingreso.
+enum IncomeType {
+  active('Activo', 'Trabajas para ganarlo: sueldo, ventas, un servicio.'),
+  passive('Pasivo', 'Llega sin trabajar: arriendo, intereses, dividendos.');
+
+  const IncomeType(this.label, this.explanation);
+  final String label;
+  final String explanation;
+
+  /// Tipo guardado con [name]; los ingresos anteriores a la versión 2 no
+  /// tienen tipo y se tratan como activos.
+  static IncomeType fromName(Object? name) =>
+      name == passive.name ? passive : active;
+}
+
 class Income {
   const Income({
     required this.id,
-    required this.month,
+    required this.date,
+    required this.type,
     required this.description,
-    required this.grossIncome,
-    required this.deductions,
-    required this.netIncome,
+    required this.amount,
   });
 
   final int id;
-
-  /// Mes en formato `AAAA-MM`.
-  final String month;
+  final DateTime date;
+  final IncomeType type;
   final String description;
-  final double grossIncome;
-  final double deductions;
-  final double netIncome;
+  final double amount;
+
+  /// Texto para mostrarlo en listas cuando no tiene descripción.
+  String get title =>
+      description.isEmpty ? 'Ingreso ${type.label.toLowerCase()}' : description;
 }

@@ -6,11 +6,14 @@ import '../state/app_state.dart';
 import '../theme/app_theme.dart';
 import '../utils/dates.dart';
 import '../utils/error_message.dart';
-import '../utils/money.dart';
+import '../utils/text.dart';
 import '../widgets/common.dart';
 import '../widgets/forms/income_form.dart';
+import '../widgets/history.dart';
+import '../widgets/skeleton.dart';
 
-/// Ingresos del mes seleccionado (puede haber varios: salario, extras...).
+/// Historial de ingresos del mes, por día, para corregirlos o eliminarlos.
+/// Se agregan desde Inicio.
 class IncomeTab extends StatefulWidget {
   const IncomeTab({super.key});
 
@@ -20,8 +23,22 @@ class IncomeTab extends StatefulWidget {
 
 class _IncomeTabState extends State<IncomeTab>
     with ReloadOnAppChange<IncomeTab> {
+  final _search = TextEditingController();
   List<Income>? _incomes;
   String? _error;
+  IncomeType? _type;
+
+  @override
+  void initState() {
+    super.initState();
+    _search.addListener(() => setState(() {}));
+  }
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
 
   @override
   Future<void> reload() async {
@@ -30,7 +47,7 @@ class _IncomeTabState extends State<IncomeTab>
     try {
       final incomes = await IncomeService().getIncomes(
         app.currentUser.id,
-        month: monthKey(app.month),
+        month: app.month,
       );
       if (!mounted || key != loadKey) return;
       setState(() {
@@ -45,7 +62,7 @@ class _IncomeTabState extends State<IncomeTab>
   Future<void> _edit(Income income) async {
     final saved = await showFormSheet<bool>(
       context,
-      IncomeForm(income: income, initialMonth: parseMonthKey(income.month)),
+      IncomeForm(income: income),
     );
     if (saved == true && mounted) {
       showAppMessage(context, 'Ingreso actualizado.');
@@ -53,30 +70,20 @@ class _IncomeTabState extends State<IncomeTab>
   }
 
   Future<void> _delete(Income income) async {
-    final name = income.description.isEmpty
-        ? 'el ingreso de ${monthLabelFromKey(income.month).toLowerCase()}'
-        : '"${income.description}"';
-    final ok = await confirmAction(
+    final userId = AppScope.read(context).currentUser.id;
+    await deleteWithUndo(
       context,
-      title: 'Eliminar ingreso',
-      message:
-          '¿Eliminar $name por ${formatMoney(income.netIncome)}? '
-          'Esta acción no se puede deshacer.',
-      confirmLabel: 'Eliminar',
-      destructive: true,
+      message: 'Ingreso eliminado.',
+      delete: () =>
+          IncomeService().deleteIncome(userId: userId, incomeId: income.id),
+      restore: () => IncomeService().saveIncome(
+        userId: userId,
+        date: income.date,
+        type: income.type,
+        description: income.description,
+        amount: income.amount,
+      ),
     );
-    if (!ok || !mounted) return;
-    final app = AppScope.read(context);
-    try {
-      await IncomeService().deleteIncome(
-        userId: app.currentUser.id,
-        incomeId: income.id,
-      );
-      app.dataChanged();
-      if (mounted) showAppMessage(context, 'Ingreso eliminado.');
-    } catch (e) {
-      if (mounted) showAppMessage(context, friendlyError(e));
-    }
   }
 
   @override
@@ -91,7 +98,7 @@ class _IncomeTabState extends State<IncomeTab>
               actionLabel: 'Reintentar',
               onAction: reload,
             )
-          : const Center(child: CircularProgressIndicator());
+          : Skeleton.list();
     }
 
     if (incomes.isEmpty) {
@@ -102,94 +109,77 @@ class _IncomeTabState extends State<IncomeTab>
             icon: Icons.account_balance_wallet_outlined,
             message:
                 'No hay ingresos en ${monthLabel(app.month).toLowerCase()}.\n'
-                'Usa el botón "Ingreso" para registrar tu salario u otros '
-                'ingresos.',
+                'Agrégalos con el botón + de Inicio.',
           ),
         ],
       );
     }
 
-    final gross = incomes.fold(0.0, (sum, i) => sum + i.grossIncome);
-    final deductions = incomes.fold(0.0, (sum, i) => sum + i.deductions);
-    final net = incomes.fold(0.0, (sum, i) => sum + i.netIncome);
+    final usedTypes = {for (final i in incomes) i.type};
+    final type = usedTypes.contains(_type) ? _type : null;
+    final query = normalizeText(_search.text);
+    final visible = [
+      for (final i in incomes)
+        if ((type == null || i.type == type) &&
+            normalizeText(i.title).contains(query))
+          i,
+    ];
+    double total(Iterable<Income> items) =>
+        items.fold(0.0, (sum, i) => sum + i.amount);
 
     return AppListView(
       onRefresh: reload,
       children: [
-        Card(
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              children: [
-                _TotalRow('Ingresos brutos', gross),
-                _TotalRow('Deducciones', -deductions),
-                const Divider(),
-                _TotalRow('Ingreso neto del mes', net, bold: true),
-              ],
-            ),
-          ),
+        HistoryTotal(
+          title: type == null
+              ? 'Ingresos del mes'
+              : 'Ingresos ${type.label.toLowerCase()}s',
+          count:
+              '${visible.length} ${visible.length == 1 ? 'ingreso' : 'ingresos'}',
+          amount: total(visible),
+          color: AppColors.income,
         ),
-        for (final income in incomes)
-          Card(
-            child: ListTile(
-              leading: const CircleAvatar(
-                backgroundColor: AppColors.brandLight,
-                child: Icon(Icons.payments_outlined, color: AppColors.brand),
+        HistorySearch(controller: _search, label: 'Buscar ingreso'),
+        if (usedTypes.length > 1)
+          Wrap(
+            spacing: 8,
+            children: [
+              ChoiceChip(
+                label: const Text('Todos'),
+                selected: type == null,
+                onSelected: (_) => setState(() => _type = null),
               ),
-              title: Text(
-                income.description.isEmpty ? 'Ingreso' : income.description,
-              ),
-              subtitle: Text(
-                'Bruto ${formatMoney(income.grossIncome)}'
-                '${income.deductions > 0 ? ' · Deducciones ${formatMoney(income.deductions)}' : ''}',
-              ),
-              onTap: () => _edit(income),
-              trailing: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    formatMoney(income.netIncome),
-                    style: const TextStyle(
-                      fontWeight: FontWeight.w600,
-                      fontSize: 15,
-                      color: AppColors.income,
-                    ),
-                  ),
-                  EditDeleteMenu(
-                    tooltip: 'Opciones del ingreso',
-                    onEdit: () => _edit(income),
-                    onDelete: () => _delete(income),
-                  ),
-                ],
-              ),
-            ),
+              for (final value in IncomeType.values)
+                ChoiceChip(
+                  label: Text('${value.label}s'),
+                  selected: type == value,
+                  onSelected: (_) => setState(() => _type = value),
+                ),
+            ],
           ),
-      ],
-    );
-  }
-}
-
-class _TotalRow extends StatelessWidget {
-  const _TotalRow(this.label, this.amount, {this.bold = false});
-
-  final String label;
-  final double amount;
-  final bool bold;
-
-  @override
-  Widget build(BuildContext context) {
-    final style = TextStyle(
-      fontSize: bold ? 17 : 15,
-      fontWeight: bold ? FontWeight.bold : FontWeight.normal,
-    );
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 3),
-      child: Row(
-        children: [
-          Expanded(child: Text(label, style: style)),
-          Text(formatMoney(amount), style: style),
+        if (visible.isEmpty)
+          const EmptyState(
+            icon: Icons.search_off,
+            message: 'Ningún ingreso coincide con la búsqueda.',
+          ),
+        for (final MapEntry(key: day, value: items) in groupByDay(
+          visible,
+          (i) => i.date,
+        ).entries) ...[
+          DayHeader(day: day, total: total(items)),
+          for (final income in items)
+            MovementCard(
+              icon: Icons.payments_outlined,
+              title: income.title,
+              subtitle: 'Ingreso ${income.type.label.toLowerCase()}',
+              amount: income.amount,
+              amountColor: AppColors.income,
+              menuTooltip: 'Opciones del ingreso',
+              onEdit: () => _edit(income),
+              onDelete: () => _delete(income),
+            ),
         ],
-      ),
+      ],
     );
   }
 }

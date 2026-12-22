@@ -1,6 +1,8 @@
+import '../models/income.dart';
 import '../models/monthly_summary.dart';
 import '../utils/dates.dart';
 import '../utils/money.dart';
+import 'balance_service.dart';
 import 'expense_service.dart';
 import 'income_service.dart';
 import 'savings_goal_service.dart';
@@ -11,10 +13,7 @@ class SummaryService {
   Future<MonthlySummary> getMonthlySummary(int userId, DateTime month) async {
     // Los montos están cifrados, así que las sumas se hacen aquí y no en
     // SQL. Las consultas solo filtran por usuario y fecha.
-    final incomes = await IncomeService().getIncomes(
-      userId,
-      month: monthKey(month),
-    );
+    final incomes = await IncomeService().getIncomes(userId, month: month);
     final expenses = await ExpenseService().getExpenses(userId, month);
     final goalService = SavingsGoalService();
     final netSavings = await goalService.getMonthlyNetSavings(userId, month);
@@ -38,9 +37,14 @@ class SummaryService {
 
     return MonthlySummary(
       month: startOfMonth(month),
-      grossIncome: sum(incomes, (i) => i.grossIncome),
-      deductions: sum(incomes, (i) => i.deductions),
-      netIncome: sum(incomes, (i) => i.netIncome),
+      activeIncome: sum(
+        incomes.where((i) => i.type == IncomeType.active),
+        (i) => i.amount,
+      ),
+      passiveIncome: sum(
+        incomes.where((i) => i.type == IncomeType.passive),
+        (i) => i.amount,
+      ),
       totalExpenses: sum(categoryTotals, (c) => c.total),
       netSavings: netSavings,
       categoryTotals: categoryTotals,
@@ -48,15 +52,19 @@ class SummaryService {
       completedGoals: goals.where((g) => g.isCompleted).length,
       totalSaved: sum(goals, (g) => g.savedAmount),
       totalGoalAmount: sum(goals, (g) => g.targetAmount),
+      balance: await BalanceService().getBalance(
+        userId,
+        before: DateTime(month.year, month.month + 1),
+      ),
     );
   }
 
   /// Recomendaciones concretas a partir de los números del mes.
   List<String> recommendations(MonthlySummary summary) {
-    final net = summary.netIncome;
+    final income = summary.totalIncome;
     final label = monthLabel(summary.month).toLowerCase();
 
-    if (net <= 0) {
+    if (income <= 0) {
       return [
         'Registra tus ingresos de $label para calcular tu presupuesto y '
             'recibir recomendaciones.',
@@ -64,23 +72,23 @@ class SummaryService {
     }
 
     final tips = <String>[];
-    final expenseShare = summary.totalExpenses / net * 100;
+    final expenseShare = summary.totalExpenses / income * 100;
 
-    if (summary.totalExpenses > net) {
+    if (summary.totalExpenses > income) {
       tips.add(
-        'Tus gastos superan tus ingresos netos por '
-        '${formatMoney(summary.totalExpenses - net)}. Revisa los gastos que '
+        'Tus gastos superan tus ingresos del mes por '
+        '${formatMoney(summary.totalExpenses - income)}. Revisa los gastos que '
         'puedes aplazar y prioriza los necesarios.',
       );
     } else if (expenseShare >= 80) {
       tips.add(
         'Tus gastos ya son el ${expenseShare.toStringAsFixed(0)} % de tus '
-        'ingresos netos. Revisa si puedes reducir algunos gastos no esenciales.',
+        'ingresos. Revisa si puedes reducir algunos gastos no esenciales.',
       );
     } else {
       tips.add(
         'Tus gastos son el ${expenseShare.toStringAsFixed(0)} % de tus '
-        'ingresos netos. Vas bien; sigue registrando tus movimientos.',
+        'ingresos. Vas bien; sigue registrando tus movimientos.',
       );
     }
 
@@ -100,15 +108,15 @@ class SummaryService {
       );
     }
 
-    final available = summary.availableMoney;
-    if (available > 0) {
+    final left = summary.monthResult;
+    if (left > 0) {
       tips.add(
-        'Te quedan ${formatMoney(available)} disponibles. '
+        'Este mes te sobran ${formatMoney(left)}. '
         '${summary.suggestedSavings > 0 ? 'Podrías apartar ${formatMoney(summary.suggestedSavings)} para llegar al 20 % de ahorro.' : 'Ya apartaste el 20 % recomendado para ahorro.'}',
       );
-    } else if (available < 0) {
+    } else if (left < 0) {
       tips.add(
-        'Tu balance del mes es negativo (${formatMoney(available)}). Evita '
+        'Este mes salió más dinero del que entró (${formatMoney(left)}). Evita '
         'asumir nuevos compromisos hasta revisar tu presupuesto.',
       );
     }

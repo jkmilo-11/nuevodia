@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../utils/text.dart';
+
 /// Grupo del presupuesto 50/30/20 al que pertenece una categoría.
 enum BudgetGroup {
   needs('Necesidades'),
@@ -33,19 +35,10 @@ class ExpenseCategory {
   /// Busca una categoría por nombre, sin importar tildes ni mayúsculas.
   /// Las que no se reconocen se tratan como "Otros" (un deseo).
   static ExpenseCategory byName(String name) {
-    final key = _normalize(name);
+    final key = normalizeText(name);
     for (final category in all) {
-      if (_normalize(category.name) == key) return category;
+      if (normalizeText(category.name) == key) return category;
     }
     return all.last;
   }
-
-  static String _normalize(String value) => value
-      .trim()
-      .toLowerCase()
-      .replaceAll('á', 'a')
-      .replaceAll('é', 'e')
-      .replaceAll('í', 'i')
-      .replaceAll('ó', 'o')
-      .replaceAll('ú', 'u');
 }
