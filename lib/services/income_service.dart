@@ -1,94 +1,86 @@
+import 'package:sqflite/sqflite.dart';
+
 import '../database/database_helper.dart';
 import '../models/income.dart';
 import '../utils/app_exception.dart';
+import '../utils/dates.dart';
 import '../utils/input_limits.dart';
 import 'crypto/data_vault.dart';
 
-/// Ingresos. Descripción y valores se guardan cifrados en `data`; en claro
-/// queda solo el mes, para filtrar.
+/// Ingresos, cada uno con su fecha. Tipo, descripción y valor se guardan
+/// cifrados en `data`; en claro quedan la fecha y el mes, para filtrar.
 class IncomeService {
   final DatabaseHelper _helper = DatabaseHelper.instance;
 
   static const String _table = 'monthly_income';
 
-  void _validate(
-    String month,
-    String description,
-    double grossIncome,
-    double deductions,
-  ) {
-    InputLimits.checkMonth(month);
+  static void validate(String description, double amount, DateTime date) {
     InputLimits.check(
       description.trim(),
       InputLimits.description,
       'La descripción',
     );
-    if (grossIncome <= 0 ||
-        deductions < 0 ||
-        !grossIncome.isFinite ||
-        !deductions.isFinite) {
-      throw ArgumentError('Los valores ingresados no son válidos.');
+    if (amount <= 0 || !amount.isFinite) {
+      throw ArgumentError('El valor del ingreso debe ser mayor que cero.');
     }
-
-    if (deductions > grossIncome) {
-      throw ArgumentError(
-        'Las deducciones no pueden superar el ingreso bruto.',
-      );
+    if (isFutureDay(date)) {
+      throw ArgumentError('La fecha del ingreso no puede ser futura.');
     }
   }
 
-  Map<String, Object?> _row(
+  static Map<String, Object?> _row(
     int userId,
-    String month,
+    DateTime date,
+    IncomeType type,
     String description,
-    double grossIncome,
-    double deductions,
+    double amount,
   ) => {
-    'month': month,
+    'date': dateKey(date),
+    'month': monthKey(date),
+    // Columnas de versiones anteriores: se dejan vacías.
     'description': '',
     'gross_income': 0,
     'deductions': 0,
     'net_income': 0,
     'data': DataVault.cipherFor(userId).encryptJson({
+      'type': type.name,
       'description': description.trim(),
-      'gross_income': grossIncome,
-      'deductions': deductions,
-      'net_income': grossIncome - deductions,
+      'amount': amount,
     }, _table),
   };
 
-  /// Registra un ingreso. Un mismo mes puede tener varios ingresos
-  /// (salario, trabajos extra...); nunca se reemplaza uno existente.
+  /// Registra un ingreso. Con [txn] lo hace dentro de esa transacción.
   Future<int> saveIncome({
     required int userId,
-    required String month,
-    required double grossIncome,
-    required double deductions,
+    required DateTime date,
+    required double amount,
+    IncomeType type = IncomeType.active,
     String description = '',
+    DatabaseExecutor? txn,
   }) async {
-    _validate(month, description, grossIncome, deductions);
-    final db = await _helper.database;
+    validate(description, amount, date);
+    final db = txn ?? await _helper.database;
 
     return db.insert(_table, {
       'user_id': userId,
-      ..._row(userId, month, description, grossIncome, deductions),
+      ..._row(userId, date, type, description, amount),
     });
   }
 
   Future<void> updateIncome({
     required int userId,
     required int incomeId,
-    required String month,
-    required double grossIncome,
-    required double deductions,
+    required DateTime date,
+    required double amount,
+    required IncomeType type,
     String description = '',
   }) async {
-    _validate(month, description, grossIncome, deductions);
+    validate(description, amount, date);
     final db = await _helper.database;
 
     final updated = await db.update(
       _table,
-      _row(userId, month, description, grossIncome, deductions),
+      _row(userId, date, type, description, amount),
       where: 'id = ? AND user_id = ?',
       whereArgs: [incomeId, userId],
     );
@@ -114,37 +106,36 @@ class IncomeService {
     }
   }
 
-  /// Descifra una fila de `monthly_income`.
+  /// Descifra una fila de `monthly_income`. Los ingresos guardados antes de
+  /// la versión 2 tenían bruto, deducciones y neto: cuenta el neto.
   static Income decode(int userId, Map<String, Object?> row) {
     final data = DataVault.cipherFor(userId).decryptJson(row['data'], _table);
-    double number(String key) => (data[key] as num).toDouble();
     return Income(
       id: row['id'] as int,
-      month: row['month'] as String,
+      date: DateTime.parse(row['date'] as String),
+      type: IncomeType.fromName(data['type']),
       description: (data['description'] as String?) ?? '',
-      grossIncome: number('gross_income'),
-      deductions: number('deductions'),
-      netIncome: number('net_income'),
+      amount: ((data['amount'] ?? data['net_income']) as num).toDouble(),
     );
   }
 
-  /// Ingresos del usuario, del mes más reciente al más antiguo. Con
-  /// [month] se limita a ese mes.
-  Future<List<Income>> getIncomes(int userId, {String? month}) async {
+  /// Ingresos del usuario, del más reciente al más antiguo. Con [month] se
+  /// limita a ese mes.
+  Future<List<Income>> getIncomes(int userId, {DateTime? month}) async {
     final db = await _helper.database;
+    final range = month == null ? null : monthDateRange(month);
 
     final rows = await db.query(
       _table,
-      where: month == null ? 'user_id = ?' : 'user_id = ? AND month = ?',
-      whereArgs: [userId, ?month],
-      orderBy: 'month DESC, id DESC',
+      where: range == null
+          ? 'user_id = ?'
+          : 'user_id = ? AND date >= ? AND date < ?',
+      whereArgs: [
+        userId,
+        if (range != null) ...[range.start, range.end],
+      ],
+      orderBy: 'date DESC, id DESC',
     );
     return [for (final row in rows) decode(userId, row)];
-  }
-
-  /// Ingreso neto total registrado en un mes (suma de todos sus ingresos).
-  Future<double> getMonthNetTotal(int userId, String month) async {
-    final incomes = await getIncomes(userId, month: month);
-    return incomes.fold<double>(0.0, (sum, i) => sum + i.netIncome);
   }
 }

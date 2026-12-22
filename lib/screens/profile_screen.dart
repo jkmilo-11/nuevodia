@@ -1,13 +1,18 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:material_ui/material_ui.dart';
 
 import '../services/auth_service.dart';
+import '../services/balance_service.dart';
 import '../services/data_export_service.dart';
+import '../services/data_import_service.dart';
 import '../services/session_service.dart';
 import '../state/app_state.dart';
 import '../utils/error_message.dart';
 import '../utils/file_saver/file_saver.dart';
 import '../widgets/common.dart';
 import '../widgets/forms/form_shell.dart';
+import '../widgets/forms/opening_balance_form.dart';
+import '../widgets/import_preview_dialog.dart';
 import '../widgets/text_controllers_scope.dart';
 
 /// Perfil: dónde se guardan los datos, respaldo, contraseña, cerrar sesión
@@ -21,6 +26,7 @@ class ProfileScreen extends StatefulWidget {
 
 class _ProfileScreenState extends State<ProfileScreen> {
   bool _exporting = false;
+  bool _importing = false;
 
   Future<void> _export() async {
     final app = AppScope.read(context);
@@ -28,20 +34,70 @@ class _ProfileScreenState extends State<ProfileScreen> {
     try {
       final csv = await DataExportService().buildCsv(app.currentUser.id);
       final today = DateTime.now().toIso8601String().split('T').first;
-      final result = await saveTextFile('nuevodia-respaldo-$today.csv', csv);
-      if (!mounted) return;
-      showAppMessage(
-        context,
-        result == FileSaveResult.downloaded
-            ? 'Descargamos tu respaldo en un archivo CSV.'
-            : 'Copiamos tu respaldo (CSV) al portapapeles.',
+      final result = await saveTextFile(
+        'nuevodia-respaldo-$today.csv',
+        csv,
+        subject: 'Respaldo de NuevoDia ($today)',
       );
+      // En el teléfono, la app de correo ya muestra si se envió.
+      if (mounted && result == FileSaveResult.downloaded) {
+        showAppMessage(context, 'Descargamos tu respaldo en un archivo CSV.');
+      }
     } catch (e) {
       if (mounted) {
-        showAppMessage(context, 'No se pudo exportar: ${friendlyError(e)}');
+        showAppMessage(
+          context,
+          'No se pudo crear el respaldo: ${friendlyError(e)}',
+        );
       }
     } finally {
       if (mounted) setState(() => _exporting = false);
+    }
+  }
+
+  Future<void> _import() async {
+    final app = AppScope.read(context);
+    final userId = app.currentUser.id;
+    setState(() => _importing = true);
+    try {
+      final csv = await pickTextFile(maxBytes: DataImportService.maxBytes);
+      if (csv == null || !mounted) return;
+      final service = DataImportService();
+      final plan = await service.read(userId, csv);
+      if (!mounted) return;
+      final accepted = await showDialog<bool>(
+        context: context,
+        builder: (_) => ImportPreviewDialog(plan: plan),
+      );
+      if (accepted != true) return;
+      await service.apply(userId, plan);
+      app.dataChanged();
+      if (mounted) showAppMessage(context, 'Respaldo importado.');
+    } catch (e) {
+      if (mounted) {
+        showAppMessage(context, 'No se pudo importar: ${friendlyError(e)}');
+      }
+    } finally {
+      if (mounted) setState(() => _importing = false);
+    }
+  }
+
+  Future<void> _setOpeningBalance() async {
+    final app = AppScope.read(context);
+    try {
+      final current = await BalanceService().getOpeningBalance(
+        app.currentUser.id,
+      );
+      if (!mounted) return;
+      final saved = await showFormSheet<bool>(
+        context,
+        OpeningBalanceForm(current: current),
+      );
+      if (saved == true && mounted) {
+        showAppMessage(context, 'Saldo inicial guardado.');
+      }
+    } catch (e) {
+      if (mounted) showAppMessage(context, friendlyError(e));
     }
   }
 
@@ -80,7 +136,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 const Text(
                   'Se borrarán tu cuenta, tus ingresos, gastos y metas de '
                   'este dispositivo. No se puede deshacer. Si quieres '
-                  'conservarlos, exporta un respaldo antes.',
+                  'conservarlos, guarda un respaldo antes.',
                 ),
                 const SizedBox(height: 16),
                 TextField(
@@ -163,21 +219,42 @@ class _ProfileScreenState extends State<ProfileScreen> {
           Text('Tus datos', style: theme.textTheme.titleMedium),
           const SizedBox(height: 8),
           Card(
-            child: ListTile(
-              leading: const Icon(Icons.download_outlined),
-              title: const Text('Exportar respaldo (CSV)'),
-              subtitle: const Text(
-                'Ingresos, gastos, metas y aportes en un archivo que puedes '
-                'abrir en Excel o guardar como copia de seguridad.',
-              ),
-              trailing: _exporting
-                  ? const SizedBox(
-                      width: 20,
-                      height: 20,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    )
-                  : null,
-              onTap: _exporting ? null : _export,
+            child: Column(
+              children: [
+                ListTile(
+                  leading: const Icon(Icons.account_balance_wallet_outlined),
+                  title: const Text('Saldo inicial'),
+                  subtitle: const Text(
+                    'El dinero que tenías antes de empezar a registrar.',
+                  ),
+                  onTap: _setOpeningBalance,
+                ),
+                ListTile(
+                  leading: const Icon(
+                    kIsWeb ? Icons.download_outlined : Icons.outgoing_mail,
+                  ),
+                  title: const Text(
+                    kIsWeb ? 'Descargar respaldo' : 'Enviar respaldo al correo',
+                  ),
+                  subtitle: const Text(
+                    'Un archivo CSV con todos tus movimientos y metas, para '
+                    'recuperarlos en otro dispositivo o abrirlo en Excel. No '
+                    'va cifrado: guárdalo solo donde tú lo puedas ver.',
+                  ),
+                  trailing: _exporting ? const _SmallProgress() : null,
+                  onTap: _exporting ? null : _export,
+                ),
+                ListTile(
+                  leading: const Icon(Icons.upload_file_outlined),
+                  title: const Text('Importar respaldo'),
+                  subtitle: const Text(
+                    'Carga un CSV de NuevoDia. Agrega lo que falta sin borrar '
+                    'ni repetir lo que ya tienes.',
+                  ),
+                  trailing: _importing ? const _SmallProgress() : null,
+                  onTap: _importing ? null : _import,
+                ),
+              ],
             ),
           ),
           const SizedBox(height: 16),
@@ -220,6 +297,17 @@ class _ProfileScreenState extends State<ProfileScreen> {
       ),
     );
   }
+}
+
+class _SmallProgress extends StatelessWidget {
+  const _SmallProgress();
+
+  @override
+  Widget build(BuildContext context) => const SizedBox(
+    width: 20,
+    height: 20,
+    child: CircularProgressIndicator(strokeWidth: 2),
+  );
 }
 
 /// Formulario para cambiar la contraseña. Se cierra con `true` si se guardó.
@@ -352,7 +440,7 @@ class DataLocationNotice extends StatelessWidget {
               'Se guardan cifrados con una clave que solo se abre con tu '
               'contraseña. Si la olvidas no hay forma de recuperarlos, y si '
               'borras los datos del navegador se pierden, así que '
-              'exporta un respaldo de vez en cuando.',
+              'guarda un respaldo de vez en cuando.',
               style: TextStyle(
                 fontSize: 13,
                 color: scheme.onSecondaryContainer,

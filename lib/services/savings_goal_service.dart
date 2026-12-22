@@ -20,7 +20,7 @@ class SavingsGoalService {
   /// de `double` (por ejemplo, 0.1 + 0.2 > 0.3).
   static int _cents(double value) => (value * 100).round();
 
-  void _validateGoal(String title, double targetAmount) {
+  static void validateGoal(String title, double targetAmount) {
     if (title.trim().isEmpty) {
       throw ArgumentError('Escribe el nombre de la meta.');
     }
@@ -76,9 +76,10 @@ class SavingsGoalService {
     required String title,
     required double targetAmount,
     required DateTime targetDate,
+    DatabaseExecutor? txn,
   }) async {
-    _validateGoal(title, targetAmount);
-    final db = await _helper.database;
+    validateGoal(title, targetAmount);
+    final db = txn ?? await _helper.database;
 
     return db.insert(_goals, {
       'user_id': userId,
@@ -99,7 +100,7 @@ class SavingsGoalService {
     required double targetAmount,
     required DateTime targetDate,
   }) async {
-    _validateGoal(title, targetAmount);
+    validateGoal(title, targetAmount);
     final goal = await getGoal(userId, goalId);
 
     if (_cents(targetAmount) < _cents(goal.savedAmount)) {
@@ -252,6 +253,50 @@ class SavingsGoalService {
     return [for (final row in rows) decodeContribution(userId, row)];
   }
 
+  /// Aportes y retiros de todas las metas.
+  Future<List<SavingsContribution>> getAllContributions(int userId) async {
+    final db = await _helper.database;
+    final rows = await db.query(
+      _contributions,
+      where: 'user_id = ?',
+      whereArgs: [userId],
+    );
+    return [for (final row in rows) decodeContribution(userId, row)];
+  }
+
+  /// Agrega aportes y retiros de un respaldo dentro de [txn]. Se comprueba
+  /// el resultado y no cada paso, porque el historial puede no estar en el
+  /// orden en que se registró.
+  Future<void> importContributions(
+    DatabaseExecutor txn, {
+    required int userId,
+    required int goalId,
+    required List<({double amount, DateTime date})> movements,
+  }) async {
+    for (final movement in movements) {
+      await _insertContribution(
+        txn,
+        userId,
+        goalId,
+        movement.amount,
+        movement.date,
+      );
+    }
+    final rows = await txn.query(
+      _goals,
+      where: 'id = ? AND user_id = ?',
+      whereArgs: [goalId, userId],
+    );
+    final goal = decodeGoal(userId, rows.single);
+    final saved = _cents(await _sumFor(txn, userId, goalId));
+    if (saved < 0 || saved > _cents(goal.targetAmount)) {
+      throw AppException(
+        'Los aportes de la meta "${goal.title}" no cuadran con su objetivo.',
+      );
+    }
+    await _storeSaved(txn, userId, goalId, saved / 100);
+  }
+
   /// Dinero apartado para metas en un mes (aportes menos retiros).
   Future<double> getMonthlyNetSavings(int userId, DateTime month) async {
     final db = await _helper.database;
@@ -275,14 +320,7 @@ class SavingsGoalService {
   ) async {
     final db = await _helper.database;
     await db.transaction((txn) async {
-      await txn.insert(_contributions, {
-        'user_id': userId,
-        'goal_id': goalId,
-        'amount': 0,
-        'data': DataVault.cipherFor(userId)
-            .encryptJson({'amount': amount}, _contributions),
-        'date': dateKey(date),
-      });
+      await _insertContribution(txn, userId, goalId, amount, date);
       await _storeSaved(
         txn,
         userId,
@@ -291,6 +329,21 @@ class SavingsGoalService {
       );
     });
   }
+
+  static Future<void> _insertContribution(
+    DatabaseExecutor txn,
+    int userId,
+    int goalId,
+    double amount,
+    DateTime date,
+  ) => txn.insert(_contributions, {
+    'user_id': userId,
+    'goal_id': goalId,
+    'amount': 0,
+    'data': DataVault.cipherFor(userId)
+        .encryptJson({'amount': amount}, _contributions),
+    'date': dateKey(date),
+  });
 
   static Future<double> _sumFor(
     DatabaseExecutor txn,

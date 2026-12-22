@@ -29,6 +29,33 @@ String monthLabel(DateTime month) {
 /// "Diciembre 2026" a partir de `2026-12`.
 String monthLabelFromKey(String key) => monthLabel(parseMonthKey(key));
 
+/// La fecha es posterior a hoy.
+bool isFutureDay(DateTime date) {
+  final now = DateTime.now();
+  return !date.isBefore(DateTime(now.year, now.month, now.day + 1));
+}
+
+/// Fecha que se propone al registrar algo mientras se ve [month]: hoy en el
+/// mes en curso; en un mes pasado, su último día.
+DateTime defaultDateFor(DateTime? month) {
+  final now = DateTime.now();
+  if (month == null || (month.year == now.year && month.month == now.month)) {
+    return DateTime(now.year, now.month, now.day);
+  }
+  return DateTime(month.year, month.month + 1, 0);
+}
+
+/// Título de un día en el historial: "Hoy", "Ayer" o "Lunes 21 de
+/// diciembre".
+String dayLabel(DateTime day, {DateTime? now}) {
+  final today = now ?? DateTime.now();
+  final date = DateTime(day.year, day.month, day.day);
+  if (date == DateTime(today.year, today.month, today.day)) return 'Hoy';
+  if (date == DateTime(today.year, today.month, today.day - 1)) return 'Ayer';
+  final text = DateFormat("EEEE d 'de' MMMM", 'es').format(date);
+  return text[0].toUpperCase() + text.substring(1);
+}
+
 /// "15/12/2026".
 String formatDate(DateTime date) => DateFormat('dd/MM/y', 'es').format(date);
 

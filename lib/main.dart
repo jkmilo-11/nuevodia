@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:material_ui/material_ui.dart';
@@ -10,9 +12,13 @@ import 'services/session_service.dart';
 import 'state/app_state.dart';
 import 'widgets/inactivity_guard.dart';
 import 'theme/app_theme.dart';
+import 'utils/error_handlers.dart';
+import 'utils/file_saver/file_saver.dart';
+import 'widgets/skeleton.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  installErrorHandlers();
 
   // En web se usa SQLite compilado a WebAssembly. En Android/iOS/macOS
   // sqflite usa el motor nativo por defecto, así que no se cambia.
@@ -20,6 +26,9 @@ Future<void> main() async {
     databaseFactory = databaseFactoryFfiWeb;
   }
   await initializeDateFormatting('es');
+
+  // Copias de respaldos que quedaron al enviarlos la vez anterior.
+  unawaited(deleteTemporaryFiles());
 
   runApp(NuevoDiaApp(state: AppState()));
 }
@@ -42,6 +51,7 @@ class NuevoDiaApp extends StatelessWidget {
       state: state,
       child: MaterialApp(
         title: 'NuevoDia',
+        scaffoldMessengerKey: appMessengerKey,
         debugShowCheckedModeBanner: false,
         theme: buildAppTheme(),
         locale: const Locale('es', 'CO'),
@@ -88,7 +98,10 @@ class _StartupGateState extends State<StartupGate> {
   @override
   Widget build(BuildContext context) {
     if (_restoring) {
-      return const Scaffold(body: Center(child: CircularProgressIndicator()));
+      return Scaffold(
+        appBar: AppBar(title: const Text('NuevoDia')),
+        body: Skeleton.dashboard(),
+      );
     }
     final signedIn = AppScope.of(context).user != null;
     return signedIn

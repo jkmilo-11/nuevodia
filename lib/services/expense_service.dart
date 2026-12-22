@@ -1,3 +1,5 @@
+import 'package:sqflite/sqflite.dart';
+
 import '../database/database_helper.dart';
 import '../models/expense.dart';
 import '../utils/app_exception.dart';
@@ -12,7 +14,7 @@ class ExpenseService {
 
   static const String _table = 'movements';
 
-  void _validate(
+  static void validate(
     String category,
     String description,
     double amount,
@@ -30,10 +32,7 @@ class ExpenseService {
       InputLimits.description,
       'La descripción',
     );
-    final today = DateTime.now();
-    if (date.isAfter(
-      DateTime(today.year, today.month, today.day, 23, 59, 59),
-    )) {
+    if (isFutureDay(date)) {
       throw ArgumentError('La fecha del gasto no puede ser futura.');
     }
   }
@@ -56,15 +55,17 @@ class ExpenseService {
     }, _table),
   };
 
+  /// Registra un gasto. Con [txn] lo hace dentro de esa transacción.
   Future<int> saveExpense({
     required int userId,
     required String category,
     required String description,
     required double amount,
     required DateTime date,
+    DatabaseExecutor? txn,
   }) async {
-    _validate(category, description, amount, date);
-    final db = await _helper.database;
+    validate(category, description, amount, date);
+    final db = txn ?? await _helper.database;
 
     return db.insert(_table, {
       'user_id': userId,
@@ -81,7 +82,7 @@ class ExpenseService {
     required double amount,
     required DateTime date,
   }) async {
-    _validate(category, description, amount, date);
+    validate(category, description, amount, date);
     final db = await _helper.database;
     final updated = await db.update(
       _table,
@@ -147,11 +148,5 @@ class ExpenseService {
       orderBy: 'date, id',
     );
     return [for (final row in rows) decode(userId, row)];
-  }
-
-  /// Total gastado en un mes.
-  Future<double> getMonthlyTotal(int userId, DateTime month) async {
-    final expenses = await getExpenses(userId, month);
-    return expenses.fold<double>(0.0, (sum, e) => sum + e.amount);
   }
 }

@@ -14,7 +14,7 @@ class IncomeExpenseChart extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final bars = [
-      ('Ingresos', summary.netIncome, AppColors.income),
+      ('Ingresos', summary.totalIncome, AppColors.income),
       ('Gastos', summary.totalExpenses, AppColors.expense),
       (
         'Ahorro',

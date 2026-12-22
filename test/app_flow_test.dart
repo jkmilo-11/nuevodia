@@ -71,28 +71,20 @@ void main() {
       await const FlutterSecureStorage().read(key: 'nuevodia_session'),
       isNotNull,
     );
-    // Ingreso del mes.
-    await tester.tap(find.widgetWithText(NavigationDestination, 'Ingresos'));
-    await settle(tester);
-    await tester.tap(find.byTooltip('Agregar ingreso'));
-    await settle(tester);
-    await tester.enterText(
-      find.widgetWithText(TextFormField, 'Ingreso bruto'),
-      '2000000',
-    );
-    await tester.tap(find.text('Guardar ingreso'));
-    await settle(tester);
-    expect(find.text('\$ 2.000.000'), findsWidgets);
-
-    // El botón atrás del teléfono vuelve a Inicio en vez de cerrar la app.
-    await tester.binding.handlePopRoute();
-    await settle(tester);
-    expect(find.text('¡Hola, Ana!'), findsOneWidget);
-    // Gasto desde el inicio.
-    await tester.tap(find.widgetWithText(NavigationDestination, 'Inicio'));
+    // Sin ingresos ni saldo inicial, el gasto pide primero un ingreso.
+    await tester.tap(find.byTooltip('Agregar'));
     await settle(tester);
     await tester.tap(find.byTooltip('Agregar gasto'));
     await settle(tester);
+    expect(find.text('Primero, ¿de dónde sale el dinero?'), findsOneWidget);
+    await tester.tap(find.text('Registrar ingreso'));
+    await settle(tester);
+    await tester.enterText(find.widgetWithText(TextFormField, 'Valor'), '1000');
+    await tester.tap(find.text('Pasivo'));
+    await tester.tap(find.text('Guardar ingreso'));
+    await settle(tester, until: find.text('Nuevo gasto'));
+
+    // El gasto supera el saldo: avisa y deja cancelar.
     await tester.enterText(
       find.widgetWithText(TextFormField, 'Valor'),
       '50000',
@@ -103,10 +95,39 @@ void main() {
     );
     await tester.tap(find.text('Guardar gasto'));
     await settle(tester);
+    expect(find.text('Este gasto supera tu saldo'), findsOneWidget);
+    expect(find.textContaining('te faltan \$ 49.000'), findsOneWidget);
+    await tester.tap(find.text('Cancelar'));
+    await settle(tester);
+    // El formulario sigue abierto con lo escrito.
+    expect(find.text('Mercado'), findsOneWidget);
+    await tester.tap(find.text('Guardar gasto'));
+    await settle(tester);
+    await tester.tap(find.text('Guardar igual'));
+    await settle(tester);
+    expect(find.text('-\$ 49.000'), findsWidgets);
+    expect(find.text('Poner saldo inicial'), findsOneWidget);
 
-    expect(find.text('\$ 1.950.000'), findsOneWidget); // Disponible.
+    // Otro ingreso desde Inicio. El botón atrás cierra primero el menú +.
+    await tester.tap(find.byTooltip('Agregar'));
+    await settle(tester);
+    await tester.binding.handlePopRoute();
+    await settle(tester);
+    expect(find.byTooltip('Agregar ingreso'), findsNothing);
+    await tester.tap(find.byTooltip('Agregar'));
+    await settle(tester);
+    await tester.tap(find.byTooltip('Agregar ingreso'));
+    await settle(tester);
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Valor'),
+      '1999000',
+    );
+    await tester.tap(find.text('Guardar ingreso'));
+    await settle(tester);
+    expect(find.text('\$ 1.950.000'), findsWidgets); // Saldo disponible.
+    expect(find.textContaining('Hoy: entró \$ 2.000.000'), findsOneWidget);
 
-    // Tocar un gasto reciente lo abre para editarlo.
+    // Tocar un movimiento reciente lo abre para editarlo.
     await tester.scrollUntilVisible(
       find.text('Mercado'),
       300,
@@ -118,10 +139,32 @@ void main() {
     await tester.binding.handlePopRoute();
     await settle(tester);
 
+    // El historial solo permite corregir o eliminar.
     await tester.tap(find.widgetWithText(NavigationDestination, 'Gastos'));
     await settle(tester);
+    expect(find.byType(FloatingActionButton), findsNothing);
+    expect(find.text('Hoy'), findsOneWidget);
     expect(find.text('Mercado'), findsOneWidget);
-    expect(find.text('\$ 50.000'), findsWidgets);
+    await tester.tap(find.byTooltip('Opciones del gasto'));
+    await settle(tester);
+    await tester.tap(find.text('Eliminar'));
+    await settle(tester);
+    expect(find.text('Mercado'), findsNothing);
+    await tester.tap(find.text('Deshacer'));
+    await settle(tester);
+    expect(find.text('Mercado'), findsOneWidget);
+
+    await tester.tap(find.widgetWithText(NavigationDestination, 'Ingresos'));
+    await settle(tester);
+    expect(find.text('Ingreso pasivo'), findsWidgets);
+    await tester.tap(find.widgetWithText(ChoiceChip, 'Pasivos'));
+    await settle(tester);
+    expect(find.text('1 ingreso'), findsOneWidget);
+
+    // El botón atrás del teléfono vuelve a Inicio en vez de cerrar la app.
+    await tester.binding.handlePopRoute();
+    await settle(tester);
+    expect(find.byTooltip('Agregar'), findsOneWidget);
 
     await tester.runAsync(DatabaseHelper.reset);
   });

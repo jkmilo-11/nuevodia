@@ -8,6 +8,7 @@ import '../utils/dates.dart';
 import '../utils/error_message.dart';
 import '../utils/money.dart';
 import '../widgets/common.dart';
+import '../widgets/skeleton.dart';
 import '../widgets/forms/goal_forms.dart';
 
 /// Lista de metas de ahorro con su progreso.
@@ -49,7 +50,7 @@ class _GoalsTabState extends State<GoalsTab> with ReloadOnAppChange<GoalsTab> {
               actionLabel: 'Reintentar',
               onAction: reload,
             )
-          : const Center(child: CircularProgressIndicator());
+          : Skeleton.list();
     }
     if (goals.isEmpty) {
       return AppListView(
@@ -338,7 +339,7 @@ class _GoalDetailScreenState extends State<GoalDetailScreen>
                     actionLabel: 'Reintentar',
                     onAction: reload,
                   )
-                : const Center(child: CircularProgressIndicator()))
+                : Skeleton.list())
           : AppListView(
               onRefresh: reload,
               children: [
