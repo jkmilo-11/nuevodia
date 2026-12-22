@@ -41,8 +41,8 @@ class UpdateService {
     return false;
   }
 
-  /// Actualización disponible, o `null` si no hay, no hay internet o la
-  /// respuesta no es la esperada.
+  /// Actualización disponible, o `null` si no hay. Lanza un error si no se
+  /// pudo consultar (por ejemplo, sin internet).
   Future<AppUpdate?> check() async {
     final client = _client ?? http.Client();
     try {
@@ -54,7 +54,11 @@ class UpdateService {
             headers: {'Accept': 'application/vnd.github+json'},
           )
           .timeout(const Duration(seconds: 8));
-      if (response.statusCode != 200) return null;
+      // Todavía no se ha publicado ninguna versión.
+      if (response.statusCode == 404) return null;
+      if (response.statusCode != 200) {
+        throw http.ClientException('GitHub: ${response.statusCode}');
+      }
       final release = jsonDecode(utf8.decode(response.bodyBytes)) as Map;
       final version = release['tag_name'] as String;
       if (!isNewer(version, installed)) return null;
@@ -68,8 +72,6 @@ class UpdateService {
           return (version: version.replaceFirst('v', ''), apk: url);
         }
       }
-      return null;
-    } catch (_) {
       return null;
     } finally {
       if (_client == null) client.close();

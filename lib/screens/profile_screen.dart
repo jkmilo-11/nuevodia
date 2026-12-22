@@ -477,8 +477,9 @@ class DataLocationNotice extends StatelessWidget {
             child: Text(
               'Tus datos se guardan solo en este dispositivo (en la web, '
               'dentro de este navegador). No se envían a ningún servidor. '
-              'Se guardan cifrados con una clave que solo se abre con tu '
-              'contraseña. Si la olvidas no hay forma de recuperarlos, y si '
+              'Se guardan cifrados con una clave que se abre con tu '
+              'contraseña o, si lo activas, con la huella o el PIN del '
+              'teléfono. Si olvidas la contraseña puedes perderlos, y si '
               'borras los datos del navegador se pierden, así que '
               'guarda un respaldo de vez en cuando.',
               style: TextStyle(

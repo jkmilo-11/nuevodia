@@ -10,6 +10,7 @@ import 'package:nuevodia/services/balance_service.dart';
 import 'package:nuevodia/services/expense_service.dart';
 import 'package:nuevodia/services/income_service.dart';
 import 'package:nuevodia/services/report_pdf.dart';
+import 'package:nuevodia/services/savings_goal_service.dart';
 
 import 'helpers/test_database.dart';
 
@@ -76,6 +77,24 @@ void main() {
     // Saldo antes de gastar hoy: 10.000, para 10 días.
     expect(a.dailyAllowance, 1000);
     expect(a.leftToday, 500);
+  });
+
+  test('lo apartado en metas no cuenta como lo que quedó', () async {
+    final goals = SavingsGoalService();
+    final goalId = await goals.createGoal(
+      userId: userId,
+      title: 'Viaje',
+      targetAmount: 5000,
+      targetDate: DateTime(2090),
+    );
+    await goals.addSavings(userId: userId, goalId: goalId, amount: 400);
+    final now = DateTime.now();
+    final service = AnalysisService();
+    final a = await service.getAnalysis(userId, now, now: now);
+    expect(a.today.saved, 400);
+    expect(a.today.left, a.today.income - a.today.spent - 400);
+    // Un mes con solo ahorros también tiene informe.
+    expect((await service.getReport(userId, now)).movementCount, isPositive);
   });
 
   test('un mes pasado se compara completo y no da cupo diario', () async {

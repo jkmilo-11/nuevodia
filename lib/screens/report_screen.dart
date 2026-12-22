@@ -101,6 +101,12 @@ class _ReportScreenState extends State<ReportScreen>
     );
   }
 
+  static String _compare(String verb, double now, double before) {
+    final difference = now - before;
+    if (difference.abs() < 0.005) return '$verb lo mismo';
+    return difference > 0 ? '$verb más' : '$verb menos';
+  }
+
   List<Widget> _content(MonthlyReport report) {
     if (report.movementCount == 0) {
       return const [
@@ -179,15 +185,11 @@ class _ReportScreenState extends State<ReportScreen>
           title: 'Frente al mes anterior',
           rows: [
             _Row(
-              report.income >= report.previousIncome!
-                  ? 'Ganaste más'
-                  : 'Ganaste menos',
+              _compare('Ganaste', report.income, report.previousIncome!),
               (report.income - report.previousIncome!).abs(),
             ),
             _Row(
-              report.spent > report.previousSpent!
-                  ? 'Gastaste más'
-                  : 'Gastaste menos',
+              _compare('Gastaste', report.spent, report.previousSpent!),
               (report.spent - report.previousSpent!).abs(),
             ),
           ],

@@ -131,8 +131,8 @@ class _LockScreenState extends State<LockScreen> {
       password: _password.text,
     );
     if (user == null) return 'La contraseña no es correcta.';
-    // La sesión guardada vence cada 30 días: se renueva con la contraseña.
-    if (_quickUnlock && !await _session.hasSavedSession()) {
+    // La sesión guardada vence a los 30 días: se renueva con la contraseña.
+    if (_quickUnlock) {
       await _session.save(user.id);
     }
     app.unlock();

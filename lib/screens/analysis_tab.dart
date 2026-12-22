@@ -355,6 +355,8 @@ class _PeriodsCard extends StatelessWidget {
                       children: [
                         _Figure('Entró', totals.income, AppColors.income),
                         _Figure('Salió', totals.spent, AppColors.expense),
+                        if (totals.saved != 0)
+                          _Figure('Ahorró', totals.saved, AppColors.savings),
                         _Figure(
                           'Quedó',
                           totals.left,

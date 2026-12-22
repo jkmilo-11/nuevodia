@@ -218,6 +218,9 @@ class DataImportService {
           if (amount == 0 || isDeposit != amount > 0) {
             throw const AppException('el monto no es válido');
           }
+          if (isFutureDay(date)) {
+            throw const AppException('la fecha no puede ser futura');
+          }
           if (goal.existing.take(_key(date, '', '', amount))) {
             plan.duplicates++;
           } else {

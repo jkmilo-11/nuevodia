@@ -35,6 +35,16 @@ class SessionService {
   final DateTime Function() _now;
   final DatabaseHelper _helper = DatabaseHelper.instance;
 
+  static Future<void> _lastOperation = Future.value();
+
+  /// Guardar, recuperar y olvidar la sesión van de a uno: si se cruzaran,
+  /// cerrar sesión podría dejar guardada la que se estaba creando.
+  static Future<T> _inOrder<T>(Future<T> Function() operation) {
+    final result = _lastOperation.then((_) => operation());
+    _lastOperation = result.then<void>((_) {}, onError: (_) {});
+    return result;
+  }
+
   static String _hash(List<int> token) => sha256.convert(token).toString();
 
   static DataCipher _wrapCipher(List<int> token) => DataCipher(
@@ -44,8 +54,10 @@ class SessionService {
   );
 
   /// Recuerda la sesión del usuario, cuya clave de datos debe estar abierta.
-  Future<void> save(int userId) async {
-    await clear();
+  Future<void> save(int userId) => _inOrder(() => _save(userId));
+
+  Future<void> _save(int userId) async {
+    await _clear();
     final token = DataCipher.randomBytes(32);
     final now = _now();
     final db = await _helper.database;
@@ -73,7 +85,9 @@ class SessionService {
 
   /// Usuario de la sesión recordada (con su clave de datos ya abierta), o
   /// `null` si no hay una vigente.
-  Future<AppUser?> restore() async {
+  Future<AppUser?> restore() => _inOrder(_restore);
+
+  Future<AppUser?> _restore() async {
     try {
       final token = await _storedToken();
       if (token == null) {
@@ -95,7 +109,7 @@ class SessionService {
         limit: 1,
       );
       if (rows.isEmpty) {
-        await clear();
+        await _clear();
         return null;
       }
       final userId = rows.first['user_id'] as int;
@@ -103,11 +117,11 @@ class SessionService {
           .decrypt(rows.first['wrapped_key'] as Uint8List, 'session_key');
       DataVault.unlock(userId, DataCipher(key));
       final user = await AuthService().getUser(userId);
-      if (user == null) await clear();
+      if (user == null) await _clear();
       return user;
     } catch (_) {
       // Una sesión ilegible se descarta: solo hay que volver a entrar.
-      await clear();
+      await _clear();
       return null;
     }
   }
@@ -117,7 +131,9 @@ class SessionService {
 
   /// Olvida la sesión de este dispositivo (en el almacenamiento y en la
   /// base).
-  Future<void> clear() async {
+  Future<void> clear() => _inOrder(_clear);
+
+  Future<void> _clear() async {
     try {
       final token = await _storedToken();
       if (token != null) {

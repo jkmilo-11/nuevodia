@@ -32,7 +32,14 @@ class _UpdateBannerState extends State<UpdateBanner> {
     final last = _checkedAt;
     if (last != null && DateTime.now().difference(last) < _interval) return;
     _checkedAt = DateTime.now();
-    final update = await UpdateService().check();
+    final AppUpdate? update;
+    try {
+      update = await UpdateService().check();
+    } catch (_) {
+      // Sin internet no se avisa nada; se intenta de nuevo al volver a Inicio.
+      _checkedAt = null;
+      return;
+    }
     if (update == null) return;
     _update = update;
     _dismissed = false;

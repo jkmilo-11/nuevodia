@@ -45,12 +45,13 @@ void main() {
     expect(await check(files: ['https://otro.com/app.apk']), isNull);
   });
 
-  test('sin internet o sin versiones publicadas no molesta', () async {
+  test('distingue no tener versiones de no poder consultar', () async {
     expect(await check(status: 404), isNull);
+    expect(check(status: 403), throwsA(anything));
     final offline = UpdateService(
       installedVersion: '2.1.0',
       client: MockClient((_) => throw http.ClientException('sin red')),
     );
-    expect(await offline.check(), isNull);
+    expect(offline.check(), throwsA(anything));
   });
 }

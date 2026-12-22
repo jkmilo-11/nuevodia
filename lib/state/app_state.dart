@@ -120,16 +120,28 @@ mixin ReloadOnAppChange<T extends StatefulWidget> on State<T> {
   /// Carga los datos. Se llama la primera vez y en cada cambio.
   Future<void> reload();
 
+  bool _loading = false;
+
+  Future<void> _load(Object key) async {
+    _loading = true;
+    await reload();
+    if (key == _loadedKey) _loading = false;
+  }
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     final app = AppScope.of(context);
     // Bloqueada no se puede leer: se carga al desbloquear.
-    if (app.locked) return;
+    if (app.locked) {
+      // Una carga que el bloqueo dejó a medias falla: se repite al volver.
+      if (_loading) _loadedKey = null;
+      return;
+    }
     final key = (app.user?.id, app.month, app.revision);
     if (key != _loadedKey && app.user != null) {
       _loadedKey = key;
-      reload();
+      _load(key);
     }
   }
 }

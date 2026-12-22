@@ -21,7 +21,7 @@ Los datos se guardan en una base de datos **SQLite local**, así que la app func
 
 - **Cuentas de usuario**: registro con confirmación de contraseña (mínimo 8 caracteres con letras y números) e inicio de sesión. Las contraseñas se procesan con PBKDF2-HMAC-SHA256 (600.000 iteraciones) y sal aleatoria, y tras 5 intentos fallidos hay una espera creciente que no se reinicia al recargar. Al recargar la web hay que volver a entrar.
 - **Bloqueo automático**: la app se bloquea tras 5 minutos sin uso y, en el teléfono, al salir de ella. Se desbloquea con la huella, el rostro o el PIN del teléfono, o con la contraseña, y se sigue donde se iba.
-- **Datos cifrados**: cada cuenta tiene una clave de datos (AES-256-GCM) que solo se abre con la contraseña. Montos, descripciones, categorías, metas y el nombre se guardan cifrados; en claro quedan el correo, las fechas y el mes, que se usan para buscar. Si se olvida la contraseña, los datos no se pueden recuperar.
+- **Datos cifrados**: cada cuenta tiene una clave de datos (AES-256-GCM) que se abre con la contraseña o, si se activa, con una sesión guardada en el teléfono que se usa tras confirmar la huella o el PIN y vence a los 30 días. Montos, descripciones, categorías, metas y el nombre se guardan cifrados; en claro quedan el correo, las fechas y el mes, que se usan para buscar. Si se olvida la contraseña, los datos no se pueden recuperar.
 - **Mes a mes**: un selector «‹ Diciembre 2026 ›» permite revisar cualquier mes anterior en el inicio, los gastos, los ingresos y el análisis.
 - **Saldo disponible**: saldo inicial + ingresos − gastos − lo apartado en metas. Se acumula de un mes a otro.
 - **Botón +**: en Inicio, para registrar un ingreso o un gasto.

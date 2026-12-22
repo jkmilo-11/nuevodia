@@ -82,7 +82,11 @@ Future<Uint8List> buildReportPdf(MonthlyReport report, String userName) {
           row('   Ingresos pasivos', formatMoney(report.passiveIncome)),
           row('Gastaste', formatMoney(report.spent), bold: true),
           row('Ahorraste en metas', formatMoney(report.saved), bold: true),
-          row('Te sobró', formatMoney(report.left), bold: true),
+          row(
+            report.left < 0 ? 'Te faltó' : 'Te sobró',
+            formatMoney(report.left.abs()),
+            bold: true,
+          ),
           section('Saldo'),
           row('Al empezar el mes', formatMoney(report.openingBalance)),
           row(

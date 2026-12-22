@@ -9,13 +9,20 @@ import 'savings_goal_service.dart';
 
 /// Lo que entró y salió en un periodo.
 class PeriodTotals {
-  const PeriodTotals({required this.income, required this.spent});
+  const PeriodTotals({
+    required this.income,
+    required this.spent,
+    required this.saved,
+  });
 
   final double income;
   final double spent;
 
-  /// Lo que quedó: positivo si entró más de lo que salió.
-  double get left => income - spent;
+  /// Aportes a metas menos retiros.
+  final double saved;
+
+  /// Lo que quedó después de gastar y apartar.
+  double get left => income - spent - saved;
 }
 
 /// Cómo va el dinero día a día en un mes.
@@ -116,6 +123,14 @@ class AnalysisService {
           .where((e) => !e.date.isBefore(from) && e.date.isBefore(to))
           .fold(0.0, (sum, e) => sum + e.amount);
 
+  static double _savedIn(
+    List<SavingsContribution> items,
+    DateTime from,
+    DateTime to,
+  ) => items
+      .where((c) => !c.date.isBefore(from) && c.date.isBefore(to))
+      .fold(0.0, (sum, c) => sum + c.amount);
+
   static int _daysIn(DateTime month) =>
       DateTime(month.year, month.month + 1, 0).day;
 
@@ -139,9 +154,11 @@ class AnalysisService {
 
     final incomes = await IncomeService().getIncomes(userId);
     final expenses = await ExpenseService().getAllExpenses(userId);
+    final savings = await SavingsGoalService().getAllContributions(userId);
     PeriodTotals totals(DateTime from, DateTime to) => PeriodTotals(
       income: _incomeIn(incomes, from, to),
       spent: _spentIn(expenses, from, to),
+      saved: _savedIn(savings, from, to),
     );
 
     // Mismo número de días del mes anterior. Si este mes tiene más días que
@@ -203,13 +220,13 @@ class AnalysisService {
 
     final allIncomes = await IncomeService().getIncomes(userId);
     final allExpenses = await ExpenseService().getAllExpenses(userId);
-    final List<SavingsContribution> savings = await SavingsGoalService()
-        .getAllContributions(userId);
+    final savings = await SavingsGoalService().getAllContributions(userId);
     final incomes = allIncomes.where((i) => inMonth(i.date)).toList();
     final expenses = allExpenses.where((e) => inMonth(e.date)).toList();
     final hasPrevious =
         allIncomes.any((i) => inPrevious(i.date)) ||
-        allExpenses.any((e) => inPrevious(e.date));
+        allExpenses.any((e) => inPrevious(e.date)) ||
+        savings.any((c) => inPrevious(c.date));
 
     double incomeOf(IncomeType type) => incomes
         .where((i) => i.type == type)
@@ -228,13 +245,11 @@ class AnalysisService {
     final balances = BalanceService();
     return MonthlyReport(
       month: start,
-      isPartial: today.isBefore(end),
+      isPartial: inMonth(today),
       activeIncome: incomeOf(IncomeType.active),
       passiveIncome: incomeOf(IncomeType.passive),
       spent: expenses.fold(0.0, (sum, e) => sum + e.amount),
-      saved: savings
-          .where((c) => inMonth(c.date))
-          .fold(0.0, (sum, c) => sum + c.amount),
+      saved: _savedIn(savings, start, end),
       topCategories: categories.take(3).toList(),
       openingBalance: (await balances.getBalance(
         userId,
@@ -251,7 +266,10 @@ class AnalysisService {
           ? _spentIn(allExpenses, previous, start)
           : null,
       biggestExpense: biggest,
-      movementCount: incomes.length + expenses.length,
+      movementCount:
+          incomes.length +
+          expenses.length +
+          savings.where((c) => inMonth(c.date)).length,
     );
   }
 }

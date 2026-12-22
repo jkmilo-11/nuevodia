@@ -1,6 +1,7 @@
 import 'dart:async';
 
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform, kIsWeb;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -15,7 +16,7 @@ class SessionGuard extends StatefulWidget {
     super.key,
     required this.child,
     this.timeout = defaultTimeout,
-    this.lockOnLeave = !kIsWeb,
+    this.lockOnLeave,
     this.clock = DateTime.now,
   });
 
@@ -24,8 +25,9 @@ class SessionGuard extends StatefulWidget {
   final Widget child;
   final Duration timeout;
 
-  /// En la web no se bloquea al cambiar de pestaña, solo por tiempo.
-  final bool lockOnLeave;
+  /// Bloquear al salir. Si no se indica, solo en el teléfono: en la web y en
+  /// el computador se cambia de ventana a cada rato.
+  final bool? lockOnLeave;
 
   /// Reloj inyectable para las pruebas.
   final DateTime Function() clock;
@@ -36,6 +38,11 @@ class SessionGuard extends StatefulWidget {
 
 class _SessionGuardState extends State<SessionGuard>
     with WidgetsBindingObserver {
+  static bool get _isPhone =>
+      !kIsWeb &&
+      (defaultTargetPlatform == TargetPlatform.android ||
+          defaultTargetPlatform == TargetPlatform.iOS);
+
   late DateTime _lastActivity;
   Timer? _timer;
 
@@ -60,7 +67,7 @@ class _SessionGuardState extends State<SessionGuard>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     switch (state) {
       case AppLifecycleState.hidden || AppLifecycleState.paused:
-        if (widget.lockOnLeave && !ExternalActivity.isRunning) {
+        if ((widget.lockOnLeave ?? _isPhone) && !ExternalActivity.isRunning) {
           AppScope.read(context).lock();
         }
       case AppLifecycleState.resumed:
