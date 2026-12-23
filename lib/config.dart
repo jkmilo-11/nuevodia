@@ -7,7 +7,5 @@ abstract final class AppConfig {
 
   /// Id del cliente "Aplicación web" en Google Cloud. Vacío: la app no
   /// ofrece entrar con Google.
-  static const String googleWebClientId = String.fromEnvironment(
-    'GOOGLE_WEB_CLIENT_ID',
-  );
+  static const String googleWebClientId = '';
 }

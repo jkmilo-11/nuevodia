@@ -64,7 +64,6 @@ class _IncomeFormState extends State<IncomeForm> {
       final amount = parseCurrencyText(_amount.text)!;
       final income = widget.income;
       if (income == null) {
-        WalletService.remember(app.currentUser.id, _wallet);
         await service.saveIncome(
           userId: app.currentUser.id,
           date: _date,
@@ -73,6 +72,7 @@ class _IncomeFormState extends State<IncomeForm> {
           description: _description.text,
           amount: amount,
         );
+        WalletService.remember(app.currentUser.id, _wallet);
       } else {
         await service.updateIncome(
           userId: app.currentUser.id,

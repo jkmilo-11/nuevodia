@@ -22,11 +22,6 @@ class GoogleAuth {
   /// Las pruebas la cambian por una simulada.
   static GoogleAuth instance = const GoogleAuth();
 
-  /// Google exige un solo `initialize` por ejecución, así que el nonce
-  /// también es uno.
-  static final String _nonce = base64Url.encode(DataCipher.randomBytes(32));
-  static Future<void>? _initialized;
-
   /// Solo en Android: es donde la clave de los datos se puede guardar en un
   /// almacén protegido por el sistema.
   bool get isAvailable =>
@@ -39,19 +34,17 @@ class GoogleAuth {
     // Se usa la implementación de Android sin el paquete `google_sign_in`: su
     // parte web carga un script de Google en cada visita.
     final google = GoogleSignInPlatform.instance;
+    final nonce = base64Url.encode(DataCipher.randomBytes(32));
     final String? idToken;
     try {
-      await (_initialized ??= google
-          .init(
-            InitParameters(
-              serverClientId: AppConfig.googleWebClientId,
-              nonce: sha256.convert(utf8.encode(_nonce)).toString(),
-            ),
-          )
-          .onError((Object error, _) {
-            _initialized = null;
-            throw error;
-          }));
+      // En Android se puede repetir: así cada ingreso lleva su propio nonce y
+      // un token capturado no sirve para otro.
+      await google.init(
+        InitParameters(
+          serverClientId: AppConfig.googleWebClientId,
+          nonce: sha256.convert(utf8.encode(nonce)).toString(),
+        ),
+      );
       // El selector de cuentas es de Google: no cuenta como salir de la app.
       final account = await ExternalActivity.run(
         () => google.authenticate(const AuthenticateParameters()),
@@ -66,7 +59,7 @@ class GoogleAuth {
       );
     }
     if (idToken == null) throw _rejected;
-    return verify(idToken, nonce: _nonce);
+    return verify(idToken, nonce: nonce);
   }
 
   static const _rejected = AppException(

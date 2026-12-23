@@ -80,7 +80,11 @@ void main() {
         }),
       );
       expect(person, (id: 'g-1', email: 'jose@correo.com', name: 'José Pérez'));
-      expect(sent.url.toString(), startsWith(AppConfig.supabaseUrl));
+      expect(
+        sent.url.toString(),
+        '${AppConfig.supabaseUrl}/auth/v1/token?grant_type=id_token',
+      );
+      expect(sent.headers['apikey'], AppConfig.supabasePublishableKey);
       expect(jsonDecode(sent.body), {
         'provider': 'google',
         'id_token': 'token',
@@ -180,9 +184,39 @@ void main() {
 
     // Con contraseña, se vuelve a conectar escribiéndola.
     expect(await accounts.open(ana), isNull);
-    expect(await accounts.isLinked(withPassword), isFalse);
+    await auth.login(email: ana.email, password: 'nuevodia2026');
+    await accounts.link(withPassword, ana);
+    DataVault.lockAll();
+    expect((await accounts.open(ana))?.id, withPassword);
     await expectLater(accounts.open(luis), throwsA(isA<AppException>()));
   });
+
+  test('volver a conectar, incluso a la vez, no pierde la clave', () async {
+    final user = await accounts.create(ana);
+    await Future.wait([
+      accounts.link(user.id, ana),
+      accounts.link(user.id, luis),
+      accounts.link(user.id, ana),
+    ]);
+    DataVault.lockAll();
+    expect((await accounts.open(ana))?.id, user.id);
+    expect(await accounts.open(luis), isNull);
+  });
+
+  test(
+    'un registro a medias no deja una cuenta que nadie puede abrir',
+    () async {
+      await expectLater(
+        auth.registerWithoutPassword(
+          name: 'Ana',
+          email: ana.email,
+          saveAccess: (_, _, _) => throw StateError('almacén'),
+        ),
+        throwsStateError,
+      );
+      expect(await accounts.emailHasAccount(ana.email), isFalse);
+    },
+  );
 
   test('borrar la cuenta quita la conexión con Google', () async {
     final user = await accounts.create(ana);
@@ -308,6 +342,12 @@ void main() {
       await tester.tap(find.widgetWithText(FilledButton, 'Borrar todo'));
       await settle(tester);
       expect(app.user, isNull);
+      // Queda solo el secreto de la otra cuenta.
+      final secrets = await const FlutterSecureStorage().readAll();
+      expect(
+        secrets.keys.where((k) => k.startsWith('nuevodia_google_')),
+        hasLength(1),
+      );
     });
   });
 }

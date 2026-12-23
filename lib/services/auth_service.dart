@@ -215,16 +215,29 @@ class AuthService {
   }) async {
     final passwordError = passwordProblem(password);
     if (passwordError != null) throw AppException(passwordError);
-    return _create(name, email, password);
+    return _create(
+      name,
+      email,
+      (txn, userId, key) => _storeCredentials(txn, userId, password, key),
+    );
   }
 
   /// Crea una cuenta que se abre con Google (ver `GoogleAccountService`).
+  /// [saveAccess] guarda, en la misma transacción, la forma de abrirla: una
+  /// cuenta sin contraseña ni conexión no se podría volver a abrir.
   Future<int> registerWithoutPassword({
     required String name,
     required String email,
-  }) => _create(name, email, null);
+    required Future<void> Function(Transaction txn, int userId, DataCipher key)
+    saveAccess,
+  }) => _create(name, email, saveAccess);
 
-  Future<int> _create(String name, String email, String? password) async {
+  Future<int> _create(
+    String name,
+    String email,
+    Future<void> Function(Transaction txn, int userId, DataCipher key)
+    saveAccess,
+  ) async {
     final cleanEmail = email.trim().toLowerCase();
 
     final nameError = nameProblem(name);
@@ -261,9 +274,7 @@ class AuthService {
         where: 'id = ?',
         whereArgs: [userId],
       );
-      if (password != null) {
-        await _storeCredentials(txn, userId, password, cipher);
-      }
+      await saveAccess(txn, userId, cipher);
     });
     DataVault.unlock(userId, cipher);
     return userId;
