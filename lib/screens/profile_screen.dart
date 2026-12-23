@@ -204,9 +204,15 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
   Future<void> _deleteAccount() async {
     // Se consulta aquí: lo que muestra la pantalla puede no haber cargado.
-    final hasPassword = await AuthService().hasPassword(
-      AppScope.read(context).currentUser.id,
-    );
+    final bool hasPassword;
+    try {
+      hasPassword = await AuthService().hasPassword(
+        AppScope.read(context).currentUser.id,
+      );
+    } catch (e) {
+      if (mounted) showAppMessage(context, friendlyError(e));
+      return;
+    }
     if (!mounted) return;
     final password = await showDialog<String>(
       context: context,

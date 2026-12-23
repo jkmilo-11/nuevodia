@@ -127,9 +127,9 @@ El botón aparece cuando `googleWebClientId`, en `lib/config.dart`, tiene un val
 
 ### Publicar una versión nueva del APK
 
-1. Sube `version` en `pubspec.yaml`, tanto el nombre como el número: de `2.3.0+5` a `2.4.0+6`.
+1. Sube `version` en `pubspec.yaml`, tanto el nombre como el número: de `2.4.0+6` a `2.5.0+7`.
 2. Compila con `flutter build apk --release --split-per-abi`, siempre con la misma clave. Con otra clave, Android no deja actualizar.
-3. Crea un release en GitHub con la etiqueta `v2.4.0` y adjunta solo `app-arm64-v8a-release.apk`.
+3. Crea un release en GitHub con la etiqueta `v2.5.0` y adjunta solo `app-arm64-v8a-release.apk`.
 
 Las apps instaladas muestran el aviso en Inicio la próxima vez que se abran.
 
