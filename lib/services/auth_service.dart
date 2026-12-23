@@ -213,14 +213,24 @@ class AuthService {
     required String email,
     required String password,
   }) async {
+    final passwordError = passwordProblem(password);
+    if (passwordError != null) throw AppException(passwordError);
+    return _create(name, email, password);
+  }
+
+  /// Crea una cuenta que se abre con Google (ver `GoogleAccountService`).
+  Future<int> registerWithoutPassword({
+    required String name,
+    required String email,
+  }) => _create(name, email, null);
+
+  Future<int> _create(String name, String email, String? password) async {
     final cleanEmail = email.trim().toLowerCase();
 
     final nameError = nameProblem(name);
     if (nameError != null) throw AppException(nameError);
     final emailError = emailProblem(cleanEmail);
     if (emailError != null) throw AppException(emailError);
-    final passwordError = passwordProblem(password);
-    if (passwordError != null) throw AppException(passwordError);
 
     final db = await _helper.database;
     final existing = await db.query(
@@ -251,7 +261,9 @@ class AuthService {
         where: 'id = ?',
         whereArgs: [userId],
       );
-      await _storeCredentials(txn, userId, password, cipher);
+      if (password != null) {
+        await _storeCredentials(txn, userId, password, cipher);
+      }
     });
     DataVault.unlock(userId, cipher);
     return userId;
@@ -470,6 +482,19 @@ class AuthService {
     );
   }
 
+  /// Las cuentas creadas con Google no tienen contraseña hasta que se crea.
+  Future<bool> hasPassword(int userId) async {
+    final db = await _helper.database;
+    final users = await db.query(
+      'users',
+      columns: ['password_hash'],
+      where: 'id = ?',
+      whereArgs: [userId],
+      limit: 1,
+    );
+    return users.isNotEmpty && users.first['password_hash'] != '';
+  }
+
   /// Comprueba la contraseña de un usuario ya autenticado (para acciones
   /// sensibles como cambiarla o borrar la cuenta).
   Future<bool> checkPassword({
@@ -478,13 +503,15 @@ class AuthService {
   }) async => (await _verifyUser(userId, password)).ok;
 
   /// Cambia la contraseña: la clave de datos se vuelve a envolver con la
-  /// nueva (los datos no cambian) y se cierran las sesiones recordadas.
+  /// nueva (los datos no cambian) y se cierran las sesiones recordadas. Si
+  /// la cuenta no tenía contraseña, la crea y no hace falta la actual.
   Future<void> changePassword({
     required int userId,
-    required String currentPassword,
+    String? currentPassword,
     required String newPassword,
   }) async {
-    if (!await checkPassword(userId: userId, password: currentPassword)) {
+    if (await hasPassword(userId) &&
+        !await checkPassword(userId: userId, password: currentPassword ?? '')) {
       throw const AppException('La contraseña actual no es correcta.');
     }
     final problem = passwordProblem(newPassword);
@@ -497,18 +524,18 @@ class AuthService {
     });
   }
 
-  /// Borra la cuenta y todos sus datos.
-  Future<void> deleteAccount({
-    required int userId,
-    required String password,
-  }) async {
-    if (!await checkPassword(userId: userId, password: password)) {
+  /// Borra la cuenta y todos sus datos. Si no tiene contraseña, la interfaz
+  /// confirma antes con la huella o con Google.
+  Future<void> deleteAccount({required int userId, String? password}) async {
+    if (await hasPassword(userId) &&
+        !await checkPassword(userId: userId, password: password ?? '')) {
       throw const AppException('La contraseña no es correcta.');
     }
     final db = await _helper.database;
     await db.transaction((txn) async {
       for (final table in [
         'sessions',
+        'google_links',
         'savings_contributions',
         'monthly_income',
         'movements',

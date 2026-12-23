@@ -8,7 +8,7 @@ class DatabaseHelper {
 
   /// Versión actual del esquema. Cada cambio de tablas suma 1 y agrega su
   /// paso en [_migrations].
-  static const int schemaVersion = 5;
+  static const int schemaVersion = 6;
 
   /// Ruta de la base de datos. Las pruebas la cambian por una en memoria.
   @visibleForTesting
@@ -66,6 +66,7 @@ class DatabaseHelper {
     3: _migrateToVersion3,
     4: _migrateToVersion4,
     5: _migrateToVersion5,
+    6: _migrateToVersion6,
   };
 
   /// Tablas con datos de la cuenta que se guardan cifrados en la columna
@@ -76,6 +77,19 @@ class DatabaseHelper {
     'savings_goals',
     'savings_contributions',
   ];
+
+  /// Versión 6: cuentas que se abren con Google. `wrapped_key` es la clave de
+  /// datos envuelta con un secreto que solo guarda el almacén del teléfono.
+  static Future<void> _migrateToVersion6(Database db) async {
+    await db.execute('''
+      CREATE TABLE google_links (
+        user_id INTEGER PRIMARY KEY,
+        google_id TEXT NOT NULL UNIQUE,
+        wrapped_key BLOB NOT NULL,
+        FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
+      )
+    ''');
+  }
 
   /// Versión 5: cada ingreso tiene su fecha. Los que ya existían solo
   /// guardaban el mes: quedan con el día 1 de ese mes.

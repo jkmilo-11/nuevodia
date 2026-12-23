@@ -3,12 +3,16 @@ import 'package:material_ui/material_ui.dart';
 
 import '../services/auth_service.dart';
 import '../services/balance_service.dart';
+import '../services/crypto/data_vault.dart';
 import '../services/data_export_service.dart';
 import '../services/data_import_service.dart';
 import '../services/device_auth.dart';
+import '../services/google_account_service.dart';
+import '../services/google_auth.dart';
 import '../services/session_service.dart';
 import '../state/app_state.dart';
 import '../utils/error_message.dart';
+import '../utils/external_activity.dart';
 import '../utils/file_saver/file_saver.dart';
 import '../widgets/common.dart';
 import '../widgets/forms/form_shell.dart';
@@ -31,11 +35,59 @@ class _ProfileScreenState extends State<ProfileScreen> {
   /// `null` si el teléfono no tiene huella ni PIN (o en la web).
   bool? _quickUnlock;
   bool _importing = false;
+  bool _hasPassword = true;
+  bool _googleLinked = false;
 
   @override
   void initState() {
     super.initState();
     _loadQuickUnlock();
+    _loadAccess();
+  }
+
+  Future<void> _loadAccess() async {
+    final userId = AppScope.read(context).currentUser.id;
+    final hasPassword = await AuthService().hasPassword(userId);
+    final linked = await GoogleAccountService().isLinked(userId);
+    if (!mounted) return;
+    setState(() {
+      _hasPassword = hasPassword;
+      _googleLinked = linked;
+    });
+  }
+
+  Future<void> _linkGoogle() async {
+    final userId = AppScope.read(context).currentUser.id;
+    try {
+      final identity = await GoogleAuth.instance.signIn();
+      if (identity == null) return;
+      await GoogleAccountService().link(userId, identity);
+      await _loadAccess();
+      if (mounted) {
+        showAppMessage(context, 'Ya puedes entrar con ${identity.email}.');
+      }
+    } catch (e) {
+      if (mounted) showAppMessage(context, friendlyError(e));
+    }
+  }
+
+  /// Confirma que es la persona, en una cuenta sin contraseña.
+  Future<bool> _confirmIdentity(int userId) async {
+    if (await DeviceAuth.instance.isAvailable()) {
+      return ExternalActivity.run(DeviceAuth.instance.authenticate);
+    }
+    final identity = await GoogleAuth.instance.signIn();
+    if (identity == null) return false;
+    final user = await GoogleAccountService().open(identity);
+    if (user?.id == userId) return true;
+    if (user != null) DataVault.lock(user.id);
+    if (mounted) {
+      showAppMessage(
+        context,
+        'Esa no es la cuenta de Google con la que entras.',
+      );
+    }
+    return false;
   }
 
   Future<void> _loadQuickUnlock() async {
@@ -134,10 +186,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
   Future<void> _changePassword() async {
     final saved = await showFormSheet<bool>(
       context,
-      const ChangePasswordForm(),
+      ChangePasswordForm(hasPassword: _hasPassword),
     );
     if (saved == true && mounted) {
-      showAppMessage(context, 'Contraseña actualizada.');
+      showAppMessage(context, 'Contraseña guardada.');
+      _loadAccess();
     }
   }
 
@@ -168,17 +221,19 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   'este dispositivo. No se puede deshacer. Si quieres '
                   'conservarlos, guarda un respaldo antes.',
                 ),
-                const SizedBox(height: 16),
-                TextField(
-                  controller: controllers.single,
-                  obscureText: true,
-                  autofocus: true,
-                  autofillHints: const [AutofillHints.password],
-                  onSubmitted: (_) => confirm(),
-                  decoration: const InputDecoration(
-                    labelText: 'Escribe tu contraseña para confirmar',
+                if (_hasPassword) ...[
+                  const SizedBox(height: 16),
+                  TextField(
+                    controller: controllers.single,
+                    obscureText: true,
+                    autofocus: true,
+                    autofillHints: const [AutofillHints.password],
+                    onSubmitted: (_) => confirm(),
+                    decoration: const InputDecoration(
+                      labelText: 'Escribe tu contraseña para confirmar',
+                    ),
                   ),
-                ),
+                ],
               ],
             ),
             actions: [
@@ -200,12 +255,16 @@ class _ProfileScreenState extends State<ProfileScreen> {
       ),
     );
 
-    if (password == null || password.isEmpty || !mounted) return;
+    if (password == null || (_hasPassword && password.isEmpty) || !mounted) {
+      return;
+    }
 
     final app = AppScope.read(context);
     final user = app.currentUser;
     try {
+      if (!_hasPassword && !await _confirmIdentity(user.id)) return;
       await AuthService().deleteAccount(userId: user.id, password: password);
+      await GoogleAccountService().forget(user.id);
       final session = SessionService();
       await session.clear();
       await session.forgetEmail(user.email);
@@ -305,9 +364,29 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   ),
                 ListTile(
                   leading: const Icon(Icons.password_outlined),
-                  title: const Text('Cambiar contraseña'),
+                  title: Text(
+                    _hasPassword ? 'Cambiar contraseña' : 'Crear contraseña',
+                  ),
+                  subtitle: _hasPassword
+                      ? null
+                      : const Text('Para entrar también sin internet.'),
                   onTap: _changePassword,
                 ),
+                if (_googleLinked)
+                  const ListTile(
+                    leading: Icon(Icons.check_circle_outline),
+                    title: Text('Google conectado'),
+                    subtitle: Text('Puedes entrar con tu cuenta de Google.'),
+                  )
+                else if (GoogleAuth.instance.isAvailable)
+                  ListTile(
+                    leading: const Icon(Icons.link),
+                    title: const Text('Conectar Google'),
+                    subtitle: const Text(
+                      'Para entrar sin escribir la contraseña.',
+                    ),
+                    onTap: _linkGoogle,
+                  ),
                 ListTile(
                   leading: const Icon(Icons.logout),
                   title: const Text('Cerrar sesión'),
@@ -352,7 +431,10 @@ class _SmallProgress extends StatelessWidget {
 
 /// Formulario para cambiar la contraseña. Se cierra con `true` si se guardó.
 class ChangePasswordForm extends StatefulWidget {
-  const ChangePasswordForm({super.key});
+  const ChangePasswordForm({super.key, this.hasPassword = true});
+
+  /// Sin contraseña (cuenta creada con Google) solo se pide la nueva.
+  final bool hasPassword;
 
   @override
   State<ChangePasswordForm> createState() => _ChangePasswordFormState();
@@ -407,22 +489,23 @@ class _ChangePasswordFormState extends State<ChangePasswordForm> {
   Widget build(BuildContext context) {
     return FormShell(
       formKey: _formKey,
-      title: 'Cambiar contraseña',
+      title: widget.hasPassword ? 'Cambiar contraseña' : 'Crear contraseña',
       submitLabel: 'Guardar contraseña',
       saving: _saving,
       onSubmit: _submit,
       error: _error,
       children: [
-        TextFormField(
-          controller: _current,
-          obscureText: true,
-          autofocus: true,
-          textInputAction: TextInputAction.next,
-          autofillHints: const [AutofillHints.password],
-          decoration: const InputDecoration(labelText: 'Contraseña actual'),
-          validator: (v) =>
-              (v ?? '').isEmpty ? 'Escribe tu contraseña actual.' : null,
-        ),
+        if (widget.hasPassword)
+          TextFormField(
+            controller: _current,
+            obscureText: true,
+            autofocus: true,
+            textInputAction: TextInputAction.next,
+            autofillHints: const [AutofillHints.password],
+            decoration: const InputDecoration(labelText: 'Contraseña actual'),
+            validator: (v) =>
+                (v ?? '').isEmpty ? 'Escribe tu contraseña actual.' : null,
+          ),
         TextFormField(
           controller: _new,
           obscureText: true,
@@ -476,7 +559,8 @@ class DataLocationNotice extends StatelessWidget {
           Expanded(
             child: Text(
               'Tus datos se guardan solo en este dispositivo (en la web, '
-              'dentro de este navegador). No se envían a ningún servidor. '
+              'dentro de este navegador). No se envían a ningún servidor; si '
+              'entras con Google, solo se confirma quién eres. '
               'Se guardan cifrados con una clave que se abre con tu '
               'contraseña o, si lo activas, con la huella o el PIN del '
               'teléfono. Si olvidas la contraseña puedes perderlos, y si '
