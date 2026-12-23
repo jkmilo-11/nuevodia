@@ -67,11 +67,11 @@ class GoogleAccountService {
       );
     }
     DataVault.unlock(userId, DataCipher(key));
+    AppUser? user;
     try {
-      return await _auth.getUser(userId);
-    } catch (_) {
-      DataVault.lock(userId);
-      rethrow;
+      return user = await _auth.getUser(userId);
+    } finally {
+      if (user == null) DataVault.lock(userId);
     }
   }
 
@@ -118,6 +118,15 @@ class GoogleAccountService {
     await db.transaction((txn) => _save(txn, userId, identity, key));
   }
 
+  static Uint8List? _decode(String? secret) {
+    try {
+      final bytes = secret == null ? null : base64Decode(secret);
+      return bytes?.length == 32 ? bytes : null;
+    } on FormatException {
+      return null;
+    }
+  }
+
   /// La transacción pone en fila las conexiones simultáneas.
   Future<void> _save(
     Transaction txn,
@@ -139,10 +148,9 @@ class GoogleAccountService {
     // Se reutiliza el secreto que haya: si la base no alcanza a guardar, la
     // conexión anterior sigue abriendo.
     final saved = await _storage.read(key: _secretKey(userId));
-    final secret = saved == null
-        ? DataCipher.randomBytes(32)
-        : base64Decode(saved);
-    if (saved == null) {
+    var secret = _decode(saved);
+    if (secret == null) {
+      secret = DataCipher.randomBytes(32);
       await _storage.write(
         key: _secretKey(userId),
         value: base64Encode(secret),

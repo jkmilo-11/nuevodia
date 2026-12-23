@@ -1,6 +1,8 @@
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:material_ui/material_ui.dart';
+import 'package:url_launcher/url_launcher.dart';
 
+import '../config.dart';
 import '../services/auth_service.dart';
 import '../services/balance_service.dart';
 import '../services/crypto/data_vault.dart';
@@ -202,11 +204,30 @@ class _ProfileScreenState extends State<ProfileScreen> {
     app.signOut();
   }
 
+  Future<void> _openPrivacyPolicy() async {
+    var opened = false;
+    try {
+      opened = await launchUrl(
+        AppConfig.privacyPolicy,
+        mode: LaunchMode.externalApplication,
+      );
+    } catch (_) {}
+    if (!opened && mounted) {
+      showAppMessage(context, 'No se pudo abrir la página.');
+    }
+  }
+
   Future<void> _deleteAccount() async {
     // Se consulta aquí: lo que muestra la pantalla puede no haber cargado.
-    final hasPassword = await AuthService().hasPassword(
-      AppScope.read(context).currentUser.id,
-    );
+    final bool hasPassword;
+    try {
+      hasPassword = await AuthService().hasPassword(
+        AppScope.read(context).currentUser.id,
+      );
+    } catch (e) {
+      if (mounted) showAppMessage(context, friendlyError(e));
+      return;
+    }
     if (!mounted) return;
     final password = await showDialog<String>(
       context: context,
@@ -399,6 +420,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     'Tus datos se quedan guardados en este dispositivo.',
                   ),
                   onTap: _signOut,
+                ),
+                ListTile(
+                  leading: const Icon(Icons.privacy_tip_outlined),
+                  title: const Text('Política de privacidad'),
+                  onTap: _openPrivacyPolicy,
                 ),
               ],
             ),

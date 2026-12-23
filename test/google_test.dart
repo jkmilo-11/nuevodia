@@ -195,12 +195,12 @@ void main() {
     final user = await accounts.create(ana);
     await Future.wait([
       accounts.link(user.id, ana),
-      accounts.link(user.id, luis),
       accounts.link(user.id, ana),
+      accounts.link(user.id, luis),
     ]);
     DataVault.lockAll();
-    expect((await accounts.open(ana))?.id, user.id);
-    expect(await accounts.open(luis), isNull);
+    expect((await accounts.open(luis))?.id, user.id);
+    expect(await accounts.open(ana), isNull);
   });
 
   test(
