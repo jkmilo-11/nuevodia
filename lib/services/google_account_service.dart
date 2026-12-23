@@ -120,7 +120,8 @@ class GoogleAccountService {
 
   static Uint8List? _decode(String? secret) {
     try {
-      return secret == null ? null : base64Decode(secret);
+      final bytes = secret == null ? null : base64Decode(secret);
+      return bytes?.length == 32 ? bytes : null;
     } on FormatException {
       return null;
     }

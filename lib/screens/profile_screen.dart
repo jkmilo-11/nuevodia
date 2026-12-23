@@ -1,6 +1,8 @@
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:material_ui/material_ui.dart';
+import 'package:url_launcher/url_launcher.dart';
 
+import '../config.dart';
 import '../services/auth_service.dart';
 import '../services/balance_service.dart';
 import '../services/crypto/data_vault.dart';
@@ -200,6 +202,19 @@ class _ProfileScreenState extends State<ProfileScreen> {
     if (!mounted) return;
     Navigator.popUntil(context, (route) => route.isFirst);
     app.signOut();
+  }
+
+  Future<void> _openPrivacyPolicy() async {
+    var opened = false;
+    try {
+      opened = await launchUrl(
+        AppConfig.privacyPolicy,
+        mode: LaunchMode.externalApplication,
+      );
+    } catch (_) {}
+    if (!opened && mounted) {
+      showAppMessage(context, 'No se pudo abrir la página.');
+    }
   }
 
   Future<void> _deleteAccount() async {
@@ -405,6 +420,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     'Tus datos se quedan guardados en este dispositivo.',
                   ),
                   onTap: _signOut,
+                ),
+                ListTile(
+                  leading: const Icon(Icons.privacy_tip_outlined),
+                  title: const Text('Política de privacidad'),
+                  onTap: _openPrivacyPolicy,
                 ),
               ],
             ),
