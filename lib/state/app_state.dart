@@ -17,7 +17,7 @@ class AppState extends ChangeNotifier {
   final DateTime Function() _clock;
 
   AppUser? _user;
-  bool _keepSession = false;
+  bool _locked = false;
   late DateTime _month;
   late DateTime _currentMonth;
   int _revision = 0;
@@ -25,17 +25,17 @@ class AppState extends ChangeNotifier {
   AppUser? get user => _user;
   AppUser get currentUser => _user!;
 
-  /// El usuario pidió mantener la sesión en este dispositivo. Si no, la
-  /// sesión se cierra tras un rato sin uso (ver `InactivityGuard`).
-  bool get keepSession => _keepSession;
+  /// La app está bloqueada: el usuario sigue siendo el mismo, pero su clave
+  /// de datos no está en memoria (ver `SessionGuard`).
+  bool get locked => _locked;
   DateTime get month => _month;
   int get revision => _revision;
 
   bool get isViewingCurrentMonth => _month == startOfMonth(_clock());
 
-  void signIn(AppUser user, {bool keepSession = false}) {
+  void signIn(AppUser user) {
     _user = user;
-    _keepSession = keepSession;
+    _locked = false;
     _currentMonth = startOfMonth(_clock());
     _month = _currentMonth;
     notifyListeners();
@@ -54,12 +54,29 @@ class AppState extends ChangeNotifier {
     return true;
   }
 
+  /// Bloquea la app y olvida la clave de datos, sin perder la pantalla en
+  /// la que estaba el usuario.
+  void lock() {
+    final user = _user;
+    if (user == null || _locked) return;
+    DataVault.lock(user.id);
+    _locked = true;
+    notifyListeners();
+  }
+
+  /// Quita el bloqueo. La clave de datos debe estar abierta otra vez.
+  void unlock() {
+    if (!_locked) return;
+    _locked = false;
+    notifyListeners();
+  }
+
   /// Cierra la sesión y olvida de la memoria la clave de datos.
   void signOut() {
     final user = _user;
     if (user != null) DataVault.lock(user.id);
     _user = null;
-    _keepSession = false;
+    _locked = false;
     notifyListeners();
   }
 
@@ -103,14 +120,28 @@ mixin ReloadOnAppChange<T extends StatefulWidget> on State<T> {
   /// Carga los datos. Se llama la primera vez y en cada cambio.
   Future<void> reload();
 
+  bool _loading = false;
+
+  Future<void> _load(Object key) async {
+    _loading = true;
+    await reload();
+    if (key == _loadedKey) _loading = false;
+  }
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     final app = AppScope.of(context);
+    // Bloqueada no se puede leer: se carga al desbloquear.
+    if (app.locked) {
+      // Una carga que el bloqueo dejó a medias falla: se repite al volver.
+      if (_loading) _loadedKey = null;
+      return;
+    }
     final key = (app.user?.id, app.month, app.revision);
     if (key != _loadedKey && app.user != null) {
       _loadedKey = key;
-      reload();
+      _load(key);
     }
   }
 }

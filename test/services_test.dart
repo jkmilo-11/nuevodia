@@ -781,6 +781,21 @@ void main() {
       expect(DataVault.isUnlocked(luis), isFalse);
     });
 
+    test('olvidar la sesión mientras se guarda no la deja guardada', () async {
+      FlutterSecureStorage.setMockInitialValues({});
+      final userId = await AuthService().register(
+        name: 'Ana',
+        email: 'orden@correo.com',
+        password: 'secreta123',
+      );
+      final saving = SessionService().save(userId);
+      await SessionService().clear();
+      await saving;
+      expect(await SessionService().hasSavedSession(), isFalse);
+      final db = await DatabaseHelper.instance.database;
+      expect(await db.query('sessions'), isEmpty);
+    });
+
     test('la sesión vence y cambiar la contraseña la cierra', () async {
       final auth = AuthService();
       final userId = await auth.register(

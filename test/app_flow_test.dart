@@ -5,9 +5,25 @@ import 'package:material_ui/material_ui.dart';
 import 'package:nuevodia/services/auth_service.dart';
 import 'package:nuevodia/database/database_helper.dart';
 import 'package:nuevodia/main.dart';
+import 'package:nuevodia/services/device_auth.dart';
 import 'package:nuevodia/state/app_state.dart';
 
 import 'helpers/test_database.dart';
+
+/// Teléfono con huella: [accepts] dice si se reconoce.
+class _FakeDeviceAuth extends DeviceAuth {
+  bool accepts = true;
+  int prompts = 0;
+
+  @override
+  Future<bool> isAvailable() async => true;
+
+  @override
+  Future<bool> authenticate() async {
+    prompts++;
+    return accepts;
+  }
+}
 
 /// Deja correr el trabajo real (hash de la contraseña, base de datos) y
 /// luego dibuja el resultado.
@@ -38,7 +54,11 @@ void main() {
     tester.view.devicePixelRatio = 2.6;
     addTearDown(tester.view.reset);
 
-    await tester.pumpWidget(NuevoDiaApp(state: AppState()));
+    final phone = _FakeDeviceAuth();
+    DeviceAuth.instance = phone;
+    addTearDown(() => DeviceAuth.instance = const DeviceAuth());
+    final app = AppState();
+    await tester.pumpWidget(NuevoDiaApp(state: app));
     await settle(tester);
     // Registro.
     await tester.tap(find.text('¿No tienes cuenta? Regístrate'));
@@ -56,11 +76,7 @@ void main() {
       find.widgetWithText(TextFormField, 'Repite la contraseña'),
       'nuevodia2026',
     );
-    // Sin esta casilla la sesión no se recuerda al recargar.
-    await tester.ensureVisible(
-      find.text('Mantener la sesión iniciada (30 días)'),
-    );
-    await tester.tap(find.text('Mantener la sesión iniciada (30 días)'));
+    expect(find.text('Entrar con huella o PIN la próxima vez'), findsOneWidget);
     await tester.ensureVisible(find.text('Crear cuenta'));
     await settle(tester);
     await tester.tap(find.text('Crear cuenta'));
@@ -165,6 +181,61 @@ void main() {
     await tester.binding.handlePopRoute();
     await settle(tester);
     expect(find.byTooltip('Agregar'), findsOneWidget);
+
+    // Análisis e informe del mes.
+    await tester.tap(find.widgetWithText(NavigationDestination, 'Análisis'));
+    await settle(tester);
+    expect(find.text('Puedes gastar hoy'), findsOneWidget);
+    expect(find.text('Este mes'), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.textContaining('Informe de'),
+      300,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.tap(find.textContaining('Informe de'));
+    await settle(tester, until: find.text('Ganaste'));
+    expect(find.text('Te sobró'), findsOneWidget);
+    expect(find.text('Mercado'), findsOneWidget); // Gasto más grande.
+
+    // Al salir de la app se bloquea; la huella devuelve a la misma pantalla.
+    void leaveAndReturn() {
+      for (final state in [
+        AppLifecycleState.inactive,
+        AppLifecycleState.hidden,
+        AppLifecycleState.paused,
+        AppLifecycleState.hidden,
+        AppLifecycleState.inactive,
+        AppLifecycleState.resumed,
+      ]) {
+        tester.binding.handleAppLifecycleStateChanged(state);
+      }
+    }
+
+    phone.accepts = false;
+    leaveAndReturn();
+    await settle(tester, until: find.text('Entrar con huella o PIN'));
+    expect(app.locked, isTrue);
+    expect(phone.prompts, 1);
+    expect(find.text('Ganaste'), findsNothing);
+
+    // Con una contraseña equivocada sigue bloqueada.
+    await tester.enterText(find.byType(TextField), 'otra-clave-1');
+    await tester.tap(find.text('Entrar con contraseña'));
+    await settle(tester, until: find.text('La contraseña no es correcta.'));
+    expect(app.locked, isTrue);
+
+    phone.accepts = true;
+    await tester.tap(find.text('Entrar con huella o PIN'));
+    await settle(tester, until: find.text('Ganaste'));
+    expect(app.locked, isFalse);
+    expect(find.text('Ganaste'), findsOneWidget);
+
+    // Al abrir la app de nuevo basta la huella.
+    await tester.pumpWidget(const SizedBox());
+    await tester.pumpWidget(NuevoDiaApp(state: AppState()));
+    await settle(tester, until: find.byTooltip('Agregar'));
+    expect(find.byTooltip('Agregar'), findsOneWidget);
+    expect(phone.prompts, 3);
 
     await tester.runAsync(DatabaseHelper.reset);
   });

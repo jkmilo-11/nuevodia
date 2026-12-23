@@ -113,6 +113,93 @@ class IncomeExpenseChart extends StatelessWidget {
   }
 }
 
+/// Barras con el gasto de cada día del mes.
+class DailySpendingChart extends StatelessWidget {
+  const DailySpendingChart({
+    super.key,
+    required this.spentByDay,
+    required this.caption,
+  });
+
+  /// El índice 0 es el día 1.
+  final List<double> spentByDay;
+  final String caption;
+
+  @override
+  Widget build(BuildContext context) {
+    final highest = spentByDay.fold(0.0, (a, b) => a > b ? a : b);
+    return _ChartCard(
+      title: 'Gasto por día',
+      child: highest == 0
+          ? const Text('Todavía no hay gastos este mes.')
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(caption),
+                const SizedBox(height: 16),
+                SizedBox(
+                  height: 140,
+                  child: BarChart(
+                    BarChartData(
+                      maxY: highest * 1.1,
+                      alignment: BarChartAlignment.spaceBetween,
+                      barTouchData: BarTouchData(
+                        touchTooltipData: BarTouchTooltipData(
+                          fitInsideHorizontally: true,
+                          fitInsideVertically: true,
+                          getTooltipItem: (group, _, rod, _) => BarTooltipItem(
+                            'Día ${group.x}\n${formatMoney(rod.toY)}',
+                            const TextStyle(color: Colors.white, fontSize: 12),
+                          ),
+                        ),
+                      ),
+                      barGroups: [
+                        for (var i = 0; i < spentByDay.length; i++)
+                          BarChartGroupData(
+                            x: i + 1,
+                            barRods: [
+                              BarChartRodData(
+                                toY: spentByDay[i],
+                                color: AppColors.expense,
+                                width: 6,
+                                borderRadius: BorderRadius.circular(3),
+                              ),
+                            ],
+                          ),
+                      ],
+                      titlesData: FlTitlesData(
+                        topTitles: const AxisTitles(),
+                        rightTitles: const AxisTitles(),
+                        leftTitles: const AxisTitles(),
+                        bottomTitles: AxisTitles(
+                          sideTitles: SideTitles(
+                            showTitles: true,
+                            reservedSize: 24,
+                            getTitlesWidget: (value, meta) {
+                              final day = value.toInt();
+                              final show = day == 1 || day % 5 == 0;
+                              return SideTitleWidget(
+                                meta: meta,
+                                child: Text(
+                                  show ? '$day' : '',
+                                  style: const TextStyle(fontSize: 11),
+                                ),
+                              );
+                            },
+                          ),
+                        ),
+                      ),
+                      borderData: FlBorderData(show: false),
+                      gridData: const FlGridData(show: false),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+    );
+  }
+}
+
 /// Gráfico circular de gastos por categoría, con porcentajes.
 class ExpensesByCategoryChart extends StatelessWidget {
   const ExpensesByCategoryChart({super.key, required this.summary});

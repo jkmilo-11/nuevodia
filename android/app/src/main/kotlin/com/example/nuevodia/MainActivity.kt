@@ -1,5 +1,6 @@
 package com.example.nuevodia
 
-import io.flutter.embedding.android.FlutterActivity
+import io.flutter.embedding.android.FlutterFragmentActivity
 
-class MainActivity : FlutterActivity()
+// FlutterFragmentActivity: la necesita el aviso de huella de Android.
+class MainActivity : FlutterFragmentActivity()

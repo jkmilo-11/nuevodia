@@ -1,5 +1,5 @@
-import 'dart:convert';
 import 'dart:js_interop';
+import 'dart:typed_data';
 
 import 'package:file_selector/file_selector.dart';
 import 'package:web/web.dart' as web;
@@ -7,17 +7,13 @@ import 'package:web/web.dart' as web;
 import 'file_saver.dart';
 import 'pick_text_file.dart';
 
-Future<FileSaveResult> saveTextFile(
+Future<FileSaveResult> saveFile(
   String fileName,
-  String content, {
+  Uint8List bytes, {
+  required String mimeType,
   required String subject,
 }) async {
-  // El BOM hace que Excel abra el CSV con tildes y eñes correctas.
-  final bytes = utf8.encode('﻿$content');
-  final blob = web.Blob(
-    [bytes.toJS].toJS,
-    web.BlobPropertyBag(type: 'text/csv;charset=utf-8'),
-  );
+  final blob = web.Blob([bytes.toJS].toJS, web.BlobPropertyBag(type: mimeType));
   final url = web.URL.createObjectURL(blob);
   final anchor = web.HTMLAnchorElement()
     ..href = url
