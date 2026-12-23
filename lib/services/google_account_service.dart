@@ -47,27 +47,41 @@ class GoogleAccountService {
     );
     if (rows.isEmpty) return null;
     final userId = rows.first['user_id'] as int;
+    final String? secret;
     try {
-      final secret = await _storage.read(key: _secretKey(userId));
-      final key = _wrapCipher(base64Decode(secret!))
-          .decrypt(rows.first['wrapped_key'] as Uint8List, 'google_key');
-      DataVault.unlock(userId, DataCipher(key));
-      return await _auth.getUser(userId);
+      secret = await _storage.read(key: _secretKey(userId));
     } catch (_) {
+      // Puede ser un fallo pasajero: la conexión se conserva.
+      throw const AppException(
+        'No se pudo leer el almacén seguro del teléfono. Intenta de nuevo.',
+      );
+    }
+    final key = _unwrap(secret, rows.first['wrapped_key'] as Uint8List);
+    if (key == null) {
       // El almacén del teléfono se borró. Con contraseña se puede volver a
       // conectar; sin ella, los datos ya no se pueden abrir.
-      if (await _auth.hasPassword(userId)) {
-        await db.delete(
-          'google_links',
-          where: 'user_id = ?',
-          whereArgs: [userId],
-        );
-        return null;
-      }
+      if (await _auth.hasPassword(userId)) return null;
       throw const AppException(
         'Este teléfono perdió la clave de tus datos. Crea otra cuenta con '
         'otro correo e importa tu último respaldo.',
       );
+    }
+    DataVault.unlock(userId, DataCipher(key));
+    try {
+      return await _auth.getUser(userId);
+    } catch (_) {
+      DataVault.lock(userId);
+      rethrow;
+    }
+  }
+
+  /// Clave de datos, o `null` si [secret] no está o no es el que la envolvió.
+  static Uint8List? _unwrap(String? secret, Uint8List wrapped) {
+    if (secret == null) return null;
+    try {
+      return _wrapCipher(base64Decode(secret)).decrypt(wrapped, 'google_key');
+    } catch (_) {
+      return null;
     }
   }
 
@@ -92,21 +106,26 @@ class GoogleAccountService {
     final userId = await _auth.registerWithoutPassword(
       name: name,
       email: identity.email,
+      saveAccess: (txn, userId, key) => _save(txn, userId, identity, key),
     );
-    try {
-      await link(userId, identity);
-    } catch (_) {
-      // Sin la conexión, nadie podría abrir la cuenta recién creada.
-      await _auth.deleteAccount(userId: userId);
-      rethrow;
-    }
     return (await _auth.getUser(userId))!;
   }
 
   /// Conecta Google a una cuenta cuya clave de datos ya está abierta.
   Future<void> link(int userId, GoogleIdentity identity) async {
     final db = await _helper.database;
-    final other = await db.query(
+    final key = DataVault.cipherFor(userId);
+    await db.transaction((txn) => _save(txn, userId, identity, key));
+  }
+
+  /// La transacción pone en fila las conexiones simultáneas.
+  Future<void> _save(
+    Transaction txn,
+    int userId,
+    GoogleIdentity identity,
+    DataCipher key,
+  ) async {
+    final other = await txn.query(
       'google_links',
       where: 'google_id = ? AND user_id != ?',
       whereArgs: [identity.id, userId],
@@ -117,14 +136,24 @@ class GoogleAccountService {
         'Esa cuenta de Google ya está conectada a otra cuenta de NuevoDia.',
       );
     }
-    final secret = DataCipher.randomBytes(32);
-    await _storage.write(key: _secretKey(userId), value: base64Encode(secret));
-    await db.insert('google_links', {
+    // Se reutiliza el secreto que haya: si la base no alcanza a guardar, la
+    // conexión anterior sigue abriendo.
+    final saved = await _storage.read(key: _secretKey(userId));
+    final secret = saved == null
+        ? DataCipher.randomBytes(32)
+        : base64Decode(saved);
+    if (saved == null) {
+      await _storage.write(
+        key: _secretKey(userId),
+        value: base64Encode(secret),
+      );
+    }
+    await txn.delete('google_links', where: 'user_id = ?', whereArgs: [userId]);
+    await txn.insert('google_links', {
       'user_id': userId,
       'google_id': identity.id,
-      'wrapped_key': _wrapCipher(secret)
-          .encrypt(DataVault.cipherFor(userId).keyBytes, 'google_key'),
-    }, conflictAlgorithm: ConflictAlgorithm.replace);
+      'wrapped_key': _wrapCipher(secret).encrypt(key.keyBytes, 'google_key'),
+    });
   }
 
   Future<bool> isLinked(int userId) async {

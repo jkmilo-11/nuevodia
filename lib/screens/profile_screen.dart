@@ -203,6 +203,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
   }
 
   Future<void> _deleteAccount() async {
+    // Se consulta aquí: lo que muestra la pantalla puede no haber cargado.
+    final hasPassword = await AuthService().hasPassword(
+      AppScope.read(context).currentUser.id,
+    );
+    if (!mounted) return;
     final password = await showDialog<String>(
       context: context,
       builder: (dialogContext) => TextControllersScope(
@@ -221,7 +226,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   'este dispositivo. No se puede deshacer. Si quieres '
                   'conservarlos, guarda un respaldo antes.',
                 ),
-                if (_hasPassword) ...[
+                if (hasPassword) ...[
                   const SizedBox(height: 16),
                   TextField(
                     controller: controllers.single,
@@ -255,14 +260,14 @@ class _ProfileScreenState extends State<ProfileScreen> {
       ),
     );
 
-    if (password == null || (_hasPassword && password.isEmpty) || !mounted) {
+    if (password == null || (hasPassword && password.isEmpty) || !mounted) {
       return;
     }
 
     final app = AppScope.read(context);
     final user = app.currentUser;
     try {
-      if (!_hasPassword && !await _confirmIdentity(user.id)) return;
+      if (!hasPassword && !await _confirmIdentity(user.id)) return;
       await AuthService().deleteAccount(userId: user.id, password: password);
       await GoogleAccountService().forget(user.id);
       final session = SessionService();

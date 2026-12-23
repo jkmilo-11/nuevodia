@@ -89,7 +89,6 @@ class _ExpenseFormState extends State<ExpenseForm> {
       if (!await _confirmOverspend(app.currentUser.id, amount)) return;
       final expense = widget.expense;
       if (expense == null) {
-        WalletService.remember(app.currentUser.id, _wallet);
         await service.saveExpense(
           userId: app.currentUser.id,
           category: _category,
@@ -98,6 +97,7 @@ class _ExpenseFormState extends State<ExpenseForm> {
           amount: amount,
           date: _date,
         );
+        WalletService.remember(app.currentUser.id, _wallet);
       } else {
         await service.updateExpense(
           userId: app.currentUser.id,
