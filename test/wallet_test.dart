@@ -59,6 +59,8 @@ void main() {
       [('Nequi', 900, 200), ('', 0, 50)],
     );
     expect(await service.getUsed(userId), ['Nequi', 'Davivienda']);
+    WalletService.remember(userId, 'Davivienda');
+    expect(await service.getUsed(userId), ['Davivienda', 'Nequi']);
 
     await ExpenseService().updateExpense(
       userId: userId,

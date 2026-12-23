@@ -86,6 +86,11 @@ void main() {
     await importer.apply(target, plan);
 
     expect(await DataExportService().buildCsv(target), csv);
+    expect(csv, contains('1500,50;Nequi'));
+    final income = (await IncomeService().getIncomes(target)).single;
+    expect(income.wallet, 'Nequi');
+    final expenses = await ExpenseService().getAllExpenses(target);
+    expect([for (final e in expenses) e.wallet], ['Davivienda', '']);
     final before = await BalanceService().getBalance(source);
     final after = await BalanceService().getBalance(target);
     expect(after.available, before.available);
@@ -120,6 +125,19 @@ void main() {
       expect(expense.amount, 42000.5);
     },
   );
+
+  test('une los bancos escritos de distinta forma', () async {
+    final userId = await _account('ana@correo.com');
+    final plan = await importer.read(
+      userId,
+      'Tipo;Fecha;Categoría o meta;Descripción;Monto;Tipo de dinero\n'
+      'Gasto;2026-12-01;Salud;Uno;10;Davivienda\n'
+      'Gasto;2026-12-02;Salud;Dos;10; davivienda\n',
+    );
+    await importer.apply(userId, plan);
+    final expenses = await ExpenseService().getAllExpenses(userId);
+    expect({for (final e in expenses) e.wallet}, {'Davivienda'});
+  });
 
   test('explica las filas que no entiende e importa las demás', () async {
     final userId = await _account('ana@correo.com');

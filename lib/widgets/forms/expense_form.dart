@@ -4,6 +4,7 @@ import '../../models/category.dart';
 import '../../models/expense.dart';
 import '../../services/balance_service.dart';
 import '../../services/expense_service.dart';
+import '../../services/wallet_service.dart';
 import '../../state/app_state.dart';
 import '../../utils/dates.dart';
 import '../../utils/error_message.dart';
@@ -88,6 +89,7 @@ class _ExpenseFormState extends State<ExpenseForm> {
       if (!await _confirmOverspend(app.currentUser.id, amount)) return;
       final expense = widget.expense;
       if (expense == null) {
+        WalletService.remember(app.currentUser.id, _wallet);
         await service.saveExpense(
           userId: app.currentUser.id,
           category: _category,

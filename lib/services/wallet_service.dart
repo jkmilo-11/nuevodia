@@ -4,15 +4,29 @@ import 'income_service.dart';
 
 /// Tipos de dinero que ha usado la cuenta.
 class WalletService {
+  /// Último tipo de dinero que registró cada cuenta desde que se abrió la app.
+  /// Los movimientos solo guardan el día: sin esto no se sabe cuál fue el
+  /// último entre un ingreso y un gasto de hoy.
+  static final Map<int, String> _last = {};
+
+  static void remember(int userId, String wallet) {
+    if (wallet.isNotEmpty) _last[userId] = wallet;
+  }
+
   /// Nombres usados, del más reciente al más antiguo.
   Future<List<String>> getUsed(int userId) async {
-    final movements = [
-      for (final i in await IncomeService().getIncomes(userId))
-        (date: i.date, wallet: i.wallet),
-      for (final e in await ExpenseService().getAllExpenses(userId))
-        (date: e.date, wallet: e.wallet),
-    ]..sort((a, b) => b.date.compareTo(a.date));
+    final movements =
+        [
+          for (final i in await IncomeService().getIncomes(userId))
+            (date: i.date, id: i.id, wallet: i.wallet),
+          for (final e in await ExpenseService().getAllExpenses(userId))
+            (date: e.date, id: e.id, wallet: e.wallet),
+        ]..sort((a, b) {
+          final byDate = b.date.compareTo(a.date);
+          return byDate != 0 ? byDate : b.id.compareTo(a.id);
+        });
     return {
+      ?_last[userId],
       for (final m in movements)
         if (m.wallet.isNotEmpty) m.wallet,
     }.toList();

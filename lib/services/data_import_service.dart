@@ -1,5 +1,6 @@
 import '../database/database_helper.dart';
 import '../models/income.dart';
+import '../models/wallet.dart';
 import '../utils/app_exception.dart';
 import '../utils/csv.dart';
 import '../utils/dates.dart';
@@ -10,6 +11,7 @@ import 'data_export_service.dart';
 import 'expense_service.dart';
 import 'income_service.dart';
 import 'savings_goal_service.dart';
+import 'wallet_service.dart';
 
 /// Lo que se agregaría al importar un respaldo, para mostrarlo antes de
 /// guardar.
@@ -142,6 +144,7 @@ class DataImportService {
     for (final e in await ExpenseService().getAllExpenses(userId)) {
       knownExpenses.add(_key(e.date, e.category, e.description, e.amount));
     }
+    final wallets = await WalletService().getUsed(userId);
     final goalService = SavingsGoalService();
     final knownGoals = await goalService.getGoals(userId);
     final opening = await BalanceService().getOpeningBalance(userId);
@@ -158,8 +161,10 @@ class DataImportService {
         final group = _text(row[2]).trim();
         final description = _text(row[3]).trim();
         final wallet = walletColumn >= 0 && walletColumn < row.length
-            ? _text(row[walletColumn]).trim()
+            ? Wallet.canonical(_text(row[walletColumn]), wallets)
             : '';
+        // Para que el siguiente "davivienda" se una a este "Davivienda".
+        if (wallet.isNotEmpty) wallets.add(wallet);
         final amount = parseCsvAmount(row[4]);
         if (amount == null) throw const AppException('el monto no es válido');
 
