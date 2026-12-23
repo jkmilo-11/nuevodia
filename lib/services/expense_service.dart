@@ -2,13 +2,14 @@ import 'package:sqflite/sqflite.dart';
 
 import '../database/database_helper.dart';
 import '../models/expense.dart';
+import '../models/wallet.dart';
 import '../utils/app_exception.dart';
 import '../utils/dates.dart';
 import '../utils/input_limits.dart';
 import 'crypto/data_vault.dart';
 
-/// Gastos. Categoría, descripción y valor se guardan cifrados en `data`;
-/// en claro quedan solo la fecha y el tipo, para filtrar por mes.
+/// Gastos. Todo lo demás se guarda cifrado en `data`;
+/// en claro quedan solo la fecha y el tipo de movimiento, para filtrar.
 class ExpenseService {
   final DatabaseHelper _helper = DatabaseHelper.instance;
 
@@ -18,8 +19,10 @@ class ExpenseService {
     String category,
     String description,
     double amount,
-    DateTime date,
-  ) {
+    DateTime date, [
+    String wallet = '',
+  ]) {
+    InputLimits.check(wallet.trim(), InputLimits.wallet, 'El tipo de dinero');
     if (amount <= 0 || !amount.isFinite) {
       throw ArgumentError('El valor del gasto debe ser mayor que cero.');
     }
@@ -43,6 +46,7 @@ class ExpenseService {
     String description,
     double amount,
     DateTime date,
+    String wallet,
   ) => {
     'category': '',
     'description': null,
@@ -52,6 +56,7 @@ class ExpenseService {
       'category': category,
       'description': description.trim(),
       'amount': amount,
+      'wallet': Wallet.canonical(wallet),
     }, _table),
   };
 
@@ -62,15 +67,16 @@ class ExpenseService {
     required String description,
     required double amount,
     required DateTime date,
+    String wallet = '',
     DatabaseExecutor? txn,
   }) async {
-    validate(category, description, amount, date);
+    validate(category, description, amount, date, wallet);
     final db = txn ?? await _helper.database;
 
     return db.insert(_table, {
       'user_id': userId,
       'type': 'expense',
-      ..._row(userId, category, description, amount, date),
+      ..._row(userId, category, description, amount, date, wallet),
     });
   }
 
@@ -81,12 +87,13 @@ class ExpenseService {
     required String description,
     required double amount,
     required DateTime date,
+    required String wallet,
   }) async {
-    validate(category, description, amount, date);
+    validate(category, description, amount, date, wallet);
     final db = await _helper.database;
     final updated = await db.update(
       _table,
-      _row(userId, category, description, amount, date),
+      _row(userId, category, description, amount, date, wallet),
       where: 'id = ? AND user_id = ? AND type = ?',
       whereArgs: [expenseId, userId, 'expense'],
     );
@@ -121,6 +128,7 @@ class ExpenseService {
       description: (data['description'] as String?) ?? '',
       amount: (data['amount'] as num).toDouble(),
       date: DateTime.parse(row['date'] as String),
+      wallet: (data['wallet'] as String?) ?? '',
     );
   }
 

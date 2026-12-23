@@ -8,6 +8,7 @@ abstract final class InputLimits {
   static const int email = 254;
   static const int description = 120;
   static const int goalTitle = 60;
+  static const int wallet = 30;
 
   /// Las contraseñas muy largas solo sirven para hacer lento el hash.
   static const int password = 128;

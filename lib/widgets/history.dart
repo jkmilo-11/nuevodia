@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../models/wallet.dart';
 import '../theme/app_theme.dart';
 import '../utils/dates.dart';
 import '../utils/money.dart';
@@ -21,6 +22,10 @@ Map<DateTime, List<T>> groupByDay<T>(
   }
   return groups;
 }
+
+/// Agrega el tipo de dinero a un detalle, si se indicó.
+String withWallet(String detail, String wallet) =>
+    wallet.isEmpty ? detail : '$detail · $wallet';
 
 /// Tarjeta con el total de lo que se está viendo.
 class HistoryTotal extends StatelessWidget {
@@ -88,6 +93,48 @@ class HistorySearch extends StatelessWidget {
                   ),
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// Filtro por tipo de dinero. No se muestra si solo se ha usado uno.
+class WalletFilter extends StatelessWidget {
+  const WalletFilter({
+    super.key,
+    required this.wallets,
+    required this.selected,
+    required this.onChanged,
+  });
+
+  final List<String> wallets;
+
+  /// `null` para ver todos.
+  final String? selected;
+  final ValueChanged<String?> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    if (wallets.length < 2) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(top: 8),
+      child: Wrap(
+        spacing: 8,
+        runSpacing: 4,
+        children: [
+          ChoiceChip(
+            label: const Text('Todo el dinero'),
+            selected: selected == null,
+            onSelected: (_) => onChanged(null),
+          ),
+          for (final wallet in wallets)
+            ChoiceChip(
+              avatar: Icon(Wallet.icon(wallet), size: 18),
+              label: Text(Wallet.label(wallet)),
+              selected: selected == wallet,
+              onSelected: (_) => onChanged(wallet),
+            ),
+        ],
       ),
     );
   }

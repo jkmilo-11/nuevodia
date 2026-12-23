@@ -2,19 +2,26 @@ import 'package:sqflite/sqflite.dart';
 
 import '../database/database_helper.dart';
 import '../models/income.dart';
+import '../models/wallet.dart';
 import '../utils/app_exception.dart';
 import '../utils/dates.dart';
 import '../utils/input_limits.dart';
 import 'crypto/data_vault.dart';
 
-/// Ingresos, cada uno con su fecha. Tipo, descripción y valor se guardan
-/// cifrados en `data`; en claro quedan la fecha y el mes, para filtrar.
+/// Ingresos, cada uno con su fecha. Tipo, descripción, valor y tipo de
+/// dinero se guardan cifrados en `data`; en claro quedan la fecha y el mes, para filtrar.
 class IncomeService {
   final DatabaseHelper _helper = DatabaseHelper.instance;
 
   static const String _table = 'monthly_income';
 
-  static void validate(String description, double amount, DateTime date) {
+  static void validate(
+    String description,
+    double amount,
+    DateTime date, [
+    String wallet = '',
+  ]) {
+    InputLimits.check(wallet.trim(), InputLimits.wallet, 'El tipo de dinero');
     InputLimits.check(
       description.trim(),
       InputLimits.description,
@@ -34,6 +41,7 @@ class IncomeService {
     IncomeType type,
     String description,
     double amount,
+    String wallet,
   ) => {
     'date': dateKey(date),
     'month': monthKey(date),
@@ -46,6 +54,7 @@ class IncomeService {
       'type': type.name,
       'description': description.trim(),
       'amount': amount,
+      'wallet': Wallet.canonical(wallet),
     }, _table),
   };
 
@@ -56,14 +65,15 @@ class IncomeService {
     required double amount,
     IncomeType type = IncomeType.active,
     String description = '',
+    String wallet = '',
     DatabaseExecutor? txn,
   }) async {
-    validate(description, amount, date);
+    validate(description, amount, date, wallet);
     final db = txn ?? await _helper.database;
 
     return db.insert(_table, {
       'user_id': userId,
-      ..._row(userId, date, type, description, amount),
+      ..._row(userId, date, type, description, amount, wallet),
     });
   }
 
@@ -73,14 +83,15 @@ class IncomeService {
     required DateTime date,
     required double amount,
     required IncomeType type,
+    required String wallet,
     String description = '',
   }) async {
-    validate(description, amount, date);
+    validate(description, amount, date, wallet);
     final db = await _helper.database;
 
     final updated = await db.update(
       _table,
-      _row(userId, date, type, description, amount),
+      _row(userId, date, type, description, amount, wallet),
       where: 'id = ? AND user_id = ?',
       whereArgs: [incomeId, userId],
     );
@@ -115,6 +126,7 @@ class IncomeService {
       date: DateTime.parse(row['date'] as String),
       type: IncomeType.fromName(data['type']),
       description: (data['description'] as String?) ?? '',
+      wallet: (data['wallet'] as String?) ?? '',
       amount: ((data['amount'] ?? data['net_income']) as num).toDouble(),
     );
   }

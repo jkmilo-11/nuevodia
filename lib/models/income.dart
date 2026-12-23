@@ -20,6 +20,7 @@ class Income {
     required this.type,
     required this.description,
     required this.amount,
+    this.wallet = '',
   });
 
   final int id;
@@ -27,6 +28,9 @@ class Income {
   final IncomeType type;
   final String description;
   final double amount;
+
+  /// Tipo de dinero en que llegó (ver `Wallet`); vacío si no se indicó.
+  final String wallet;
 
   /// Texto para mostrarlo en listas cuando no tiene descripción.
   String get title =>

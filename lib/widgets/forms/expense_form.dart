@@ -12,6 +12,7 @@ import '../../utils/money.dart';
 import '../common.dart';
 import '../currency_input_formatter.dart';
 import 'form_shell.dart';
+import 'wallet_field.dart';
 
 /// Crear o editar un gasto. Se cierra con `true` si se guardó.
 class ExpenseForm extends StatefulWidget {
@@ -40,6 +41,7 @@ class _ExpenseFormState extends State<ExpenseForm> {
       widget.expense?.category ?? ExpenseCategory.all.first.name;
   late DateTime _date =
       widget.expense?.date ?? defaultDateFor(widget.initialDate);
+  late String _wallet = widget.expense?.wallet ?? '';
   bool _saving = false;
   String? _error;
 
@@ -89,6 +91,7 @@ class _ExpenseFormState extends State<ExpenseForm> {
         await service.saveExpense(
           userId: app.currentUser.id,
           category: _category,
+          wallet: _wallet,
           description: _description.text,
           amount: amount,
           date: _date,
@@ -98,6 +101,7 @@ class _ExpenseFormState extends State<ExpenseForm> {
           userId: app.currentUser.id,
           expenseId: expense.id,
           category: _category,
+          wallet: _wallet,
           description: _description.text,
           amount: amount,
           date: _date,
@@ -161,6 +165,11 @@ class _ExpenseFormState extends State<ExpenseForm> {
           onChanged: (value) {
             if (value != null) setState(() => _category = value);
           },
+        ),
+        WalletField(
+          label: '¿Con qué pagaste?',
+          initialValue: widget.expense?.wallet,
+          onChanged: (wallet) => _wallet = wallet,
         ),
         DateField(
           label: 'Fecha del gasto',

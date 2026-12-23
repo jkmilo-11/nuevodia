@@ -18,7 +18,12 @@ abstract final class BackupRow {
     'Categoría o meta',
     'Descripción',
     'Monto',
+    'Tipo de dinero',
   ];
+
+  /// Columnas que trae cualquier respaldo; la del tipo de dinero llegó en la
+  /// versión 2.2.
+  static const int requiredColumns = 5;
   static const String opening = 'Saldo inicial';
   static const String activeIncome = 'Ingreso activo';
   static const String passiveIncome = 'Ingreso pasivo';
@@ -51,6 +56,7 @@ class DataExportService {
         '',
         _text(income.description),
         _number(income.amount),
+        _text(income.wallet),
       ]);
     }
 
@@ -62,6 +68,7 @@ class DataExportService {
         _text(expense.category),
         _text(expense.description),
         _number(expense.amount),
+        _text(expense.wallet),
       ]);
     }
 
@@ -92,7 +99,13 @@ class DataExportService {
       }
     }
 
-    return rows.map((row) => row.map(_escape).join(';')).join('\r\n');
+    return [
+      for (final row in rows)
+        [
+          for (var i = 0; i < BackupRow.header.length; i++)
+            i < row.length ? _escape(row[i]) : '',
+        ].join(';'),
+    ].join('\r\n');
   }
 
   static String _number(double number) {

@@ -16,11 +16,23 @@ import 'savings_goal_service.dart';
 class ImportPlan {
   double? _opening;
   final List<
-    ({IncomeType type, DateTime date, String description, double amount})
+    ({
+      IncomeType type,
+      DateTime date,
+      String description,
+      double amount,
+      String wallet,
+    })
   >
   _incomes = [];
   final List<
-    ({String category, DateTime date, String description, double amount})
+    ({
+      String category,
+      DateTime date,
+      String description,
+      double amount,
+      String wallet,
+    })
   >
   _expenses = [];
   final List<_GoalPlan> _goals = [];
@@ -87,6 +99,8 @@ class DataImportService {
   /// Un respaldo de muchos años cabe de sobra.
   static const int maxBytes = 5 * 1024 * 1024;
 
+  /// Identifica un movimiento. No incluye el tipo de dinero: un respaldo
+  /// anterior a la 2.2 no lo trae y duplicaría lo que ya está.
   static String _key(DateTime date, String a, String b, double amount) =>
       '${dateKey(date)}|${normalizeText(a)}|${b.trim()}|'
       '${(amount * 100).round()}';
@@ -104,7 +118,10 @@ class DataImportService {
     final header = rows.isEmpty
         ? const <String>[]
         : [for (final cell in rows.first) normalizeText(cell)];
-    final expected = [for (final name in BackupRow.header) normalizeText(name)];
+    final expected = [
+      for (final name in BackupRow.header.take(BackupRow.requiredColumns))
+        normalizeText(name),
+    ];
     if (header.length < expected.length ||
         [for (var i = 0; i < expected.length; i++) header[i] == expected[i]]
             .contains(false)) {
@@ -113,6 +130,8 @@ class DataImportService {
         'enviaste desde "Enviar respaldo".',
       );
     }
+
+    final walletColumn = header.indexOf(normalizeText(BackupRow.header.last));
 
     final plan = ImportPlan();
     final knownIncomes = _Counter();
@@ -138,6 +157,9 @@ class DataImportService {
         final type = normalizeText(row[0]);
         final group = _text(row[2]).trim();
         final description = _text(row[3]).trim();
+        final wallet = walletColumn >= 0 && walletColumn < row.length
+            ? _text(row[walletColumn]).trim()
+            : '';
         final amount = parseCsvAmount(row[4]);
         if (amount == null) throw const AppException('el monto no es válido');
 
@@ -160,7 +182,7 @@ class DataImportService {
           final incomeType = type == normalizeText(BackupRow.passiveIncome)
               ? IncomeType.passive
               : IncomeType.active;
-          IncomeService.validate(description, amount, date);
+          IncomeService.validate(description, amount, date, wallet);
           if (knownIncomes.take(
             _key(date, incomeType.name, description, amount),
           )) {
@@ -171,10 +193,11 @@ class DataImportService {
               date: date,
               description: description,
               amount: amount,
+              wallet: wallet,
             ));
           }
         } else if (type == normalizeText(BackupRow.expense)) {
-          ExpenseService.validate(group, description, amount, date);
+          ExpenseService.validate(group, description, amount, date, wallet);
           if (knownExpenses.take(_key(date, group, description, amount))) {
             plan.duplicates++;
           } else {
@@ -183,6 +206,7 @@ class DataImportService {
               date: date,
               description: description,
               amount: amount,
+              wallet: wallet,
             ));
           }
         } else if (type == normalizeText(BackupRow.goal)) {
@@ -248,6 +272,7 @@ class DataImportService {
           amount: income.amount,
           type: income.type,
           description: income.description,
+          wallet: income.wallet,
           txn: txn,
         );
       }
@@ -256,6 +281,7 @@ class DataImportService {
           userId: userId,
           category: expense.category,
           description: expense.description,
+          wallet: expense.wallet,
           amount: expense.amount,
           date: expense.date,
           txn: txn,

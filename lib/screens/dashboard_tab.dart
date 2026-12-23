@@ -324,6 +324,7 @@ class _MovementTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final (:date, :income, :expense) = movement;
+    final wallet = income?.wallet ?? expense!.wallet;
     return ListTile(
       leading: Icon(
         income != null
@@ -333,8 +334,11 @@ class _MovementTile extends StatelessWidget {
       ),
       title: Text(income?.title ?? expense!.description),
       subtitle: Text(
-        '${income != null ? 'Ingreso' : expense!.category} · '
-        '${dayLabel(date)}',
+        [
+          income != null ? 'Ingreso' : expense!.category,
+          if (wallet.isNotEmpty) wallet,
+          dayLabel(date),
+        ].join(' · '),
       ),
       trailing: Text(
         income != null

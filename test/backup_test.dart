@@ -38,6 +38,7 @@ void main() {
       amount: 1500.5,
       type: IncomeType.passive,
       description: 'Arriendo; local "A"',
+      wallet: 'nequi ',
     );
     // Dos gastos idénticos el mismo día son dos gastos.
     for (var i = 0; i < 2; i++) {
@@ -46,6 +47,7 @@ void main() {
         category: 'Alimentación',
         description: '=Café',
         amount: 4000,
+        wallet: i == 0 ? 'Davivienda' : '',
         date: DateTime(2026, 12, 1),
       );
     }

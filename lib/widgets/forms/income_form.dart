@@ -9,6 +9,7 @@ import '../../utils/input_limits.dart';
 import '../common.dart';
 import '../currency_input_formatter.dart';
 import 'form_shell.dart';
+import 'wallet_field.dart';
 
 /// Crear o editar un ingreso. Se cierra con `true` si se guardó.
 class IncomeForm extends StatefulWidget {
@@ -36,6 +37,7 @@ class _IncomeFormState extends State<IncomeForm> {
   late IncomeType _type = widget.income?.type ?? IncomeType.active;
   late DateTime _date =
       widget.income?.date ?? defaultDateFor(widget.initialDate);
+  late String _wallet = widget.income?.wallet ?? '';
   bool _saving = false;
   String? _error;
 
@@ -65,6 +67,7 @@ class _IncomeFormState extends State<IncomeForm> {
           userId: app.currentUser.id,
           date: _date,
           type: _type,
+          wallet: _wallet,
           description: _description.text,
           amount: amount,
         );
@@ -74,6 +77,7 @@ class _IncomeFormState extends State<IncomeForm> {
           incomeId: income.id,
           date: _date,
           type: _type,
+          wallet: _wallet,
           description: _description.text,
           amount: amount,
         );
@@ -117,6 +121,11 @@ class _IncomeFormState extends State<IncomeForm> {
         Text(
           _type.explanation,
           style: TextStyle(color: Colors.grey.shade700, fontSize: 13),
+        ),
+        WalletField(
+          label: '¿Dónde lo recibiste?',
+          initialValue: widget.income?.wallet,
+          onChanged: (wallet) => _wallet = wallet,
         ),
         TextFormField(
           maxLength: InputLimits.description,
