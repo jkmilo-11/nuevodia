@@ -5,6 +5,7 @@ class Expense {
     required this.description,
     required this.amount,
     required this.date,
+    this.wallet = '',
   });
 
   final int id;
@@ -12,4 +13,7 @@ class Expense {
   final String description;
   final double amount;
   final DateTime date;
+
+  /// Con qué se pagó (ver `Wallet`); vacío si no se indicó.
+  final String wallet;
 }

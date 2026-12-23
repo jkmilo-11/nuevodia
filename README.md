@@ -27,6 +27,7 @@ Los datos se guardan en una base de datos **SQLite local**, así que la app func
 - **Botón +**: en Inicio, para registrar un ingreso o un gasto.
 - **Ingresos**: cada uno con su fecha y su tipo, activo (se trabaja para ganarlo) o pasivo (llega sin trabajar).
 - **Gastos**: por categoría, descripción, valor y fecha. Para registrar el primero hace falta un ingreso o un saldo inicial, y la app avisa si un gasto supera el saldo.
+- **Tipo de dinero**: cada ingreso y gasto indica si fue en efectivo, Nequi, Bancolombia, Nu u otro banco que escriba el usuario. Sirve para filtrar el historial, y el análisis muestra lo que entró y salió con cada uno.
 - **Historial**: Gastos e Ingresos agrupan los movimientos por día, con búsqueda, filtros, edición y borrado que se puede deshacer.
 - **Metas de ahorro**: aportes y retiros con fecha e historial; cada movimiento se puede eliminar. Lo ahorrado en el mes se descuenta del dinero disponible.
 - **Análisis**: lo que entró, salió y quedó hoy, en la semana y en el mes; cuánto se puede gastar hoy para llegar a fin de mes; gasto por día comparado con el mes anterior; ingresos activos y pasivos; recomendaciones y una guía 50/30/20 opcional.
@@ -116,9 +117,9 @@ La [guía de Flutter](https://docs.flutter.dev/deployment/android#sign-the-app) 
 
 ### Publicar una versión nueva del APK
 
-1. Sube `version` en `pubspec.yaml`, tanto el nombre como el número: de `2.1.0+3` a `2.2.0+4`.
+1. Sube `version` en `pubspec.yaml`, tanto el nombre como el número: de `2.2.0+4` a `2.3.0+5`.
 2. Compila con `flutter build apk --release --split-per-abi`, siempre con la misma clave. Con otra clave, Android no deja actualizar.
-3. Crea un release en GitHub con la etiqueta `v2.2.0` y adjunta solo `app-arm64-v8a-release.apk`.
+3. Crea un release en GitHub con la etiqueta `v2.3.0` y adjunta solo `app-arm64-v8a-release.apk`.
 
 Las apps instaladas muestran el aviso en Inicio la próxima vez que se abran.
 

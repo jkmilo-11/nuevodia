@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../models/category.dart';
 import '../models/expense.dart';
+import '../models/wallet.dart';
 import '../services/expense_service.dart';
 import '../state/app_state.dart';
 import '../theme/app_theme.dart';
@@ -27,6 +28,7 @@ class _ExpensesTabState extends State<ExpensesTab>
   final _search = TextEditingController();
   List<Expense>? _expenses;
   String? _error;
+  String? _wallet;
   String? _category;
 
   @override
@@ -80,6 +82,7 @@ class _ExpensesTabState extends State<ExpensesTab>
         category: expense.category,
         description: expense.description,
         amount: expense.amount,
+        wallet: expense.wallet,
         date: expense.date,
       ),
     );
@@ -116,11 +119,15 @@ class _ExpensesTabState extends State<ExpensesTab>
 
     final usedCategories = {for (final e in expenses) e.category};
     final category = usedCategories.contains(_category) ? _category : null;
+    final wallets = Wallet.sorted([for (final e in expenses) e.wallet]);
+    final wallet = wallets.contains(_wallet) ? _wallet : null;
     final query = normalizeText(_search.text);
     final visible = [
       for (final e in expenses)
         if ((category == null || e.category == category) &&
-            normalizeText('${e.description} ${e.category}').contains(query))
+            (wallet == null || e.wallet == wallet) &&
+            normalizeText('${e.description} ${e.category} ${e.wallet}')
+                .contains(query))
           e,
     ];
     double total(Iterable<Expense> items) =>
@@ -159,6 +166,11 @@ class _ExpensesTabState extends State<ExpensesTab>
                 ),
             ],
           ),
+        WalletFilter(
+          wallets: wallets,
+          selected: wallet,
+          onChanged: (value) => setState(() => _wallet = value),
+        ),
         if (visible.isEmpty)
           const EmptyState(
             icon: Icons.search_off,
@@ -173,7 +185,7 @@ class _ExpensesTabState extends State<ExpensesTab>
             MovementCard(
               icon: ExpenseCategory.byName(expense.category).icon,
               title: expense.description,
-              subtitle: expense.category,
+              subtitle: withWallet(expense.category, expense.wallet),
               amount: expense.amount,
               menuTooltip: 'Opciones del gasto',
               onEdit: () => _edit(expense),

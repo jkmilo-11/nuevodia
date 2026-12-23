@@ -287,10 +287,13 @@ void main() {
 
       final csv = await DataExportService().buildCsv(userId);
       final lines = csv.split('\r\n');
-      expect(lines.first, 'Tipo;Fecha;Categoría o meta;Descripción;Monto');
+      expect(
+        lines.first,
+        'Tipo;Fecha;Categoría o meta;Descripción;Monto;Tipo de dinero',
+      );
       expect(
         lines[1],
-        'Ingreso activo;2026-12-01;;"Salario; diciembre";1500,50',
+        'Ingreso activo;2026-12-01;;"Salario; diciembre";1500,50;',
       );
     });
 
@@ -309,7 +312,7 @@ void main() {
             .split('\r\n');
         expect(
           lines[1],
-          'Gasto;2026-12-01;Otros;"\'=HYPERLINK(""http://x"";""clic"")";10',
+          'Gasto;2026-12-01;Otros;"\'=HYPERLINK(""http://x"";""clic"")";10;',
         );
       },
     );
@@ -338,9 +341,9 @@ void main() {
 
       final lines = (await DataExportService().buildCsv(userId)).split('\r\n');
       expect(lines.sublist(1), [
-        'Meta de ahorro (objetivo);2030-01-31;Viaje;;1000',
-        'Aporte a meta;2026-12-01;Viaje;;300',
-        'Retiro de meta;2026-12-02;Viaje;;-50',
+        'Meta de ahorro (objetivo);2030-01-31;Viaje;;1000;',
+        'Aporte a meta;2026-12-01;Viaje;;300;',
+        'Retiro de meta;2026-12-02;Viaje;;-50;',
       ]);
     });
   });

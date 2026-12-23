@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../models/income.dart';
+import '../models/wallet.dart';
 import '../services/income_service.dart';
 import '../state/app_state.dart';
 import '../theme/app_theme.dart';
@@ -26,6 +27,7 @@ class _IncomeTabState extends State<IncomeTab>
   final _search = TextEditingController();
   List<Income>? _incomes;
   String? _error;
+  String? _wallet;
   IncomeType? _type;
 
   @override
@@ -82,6 +84,7 @@ class _IncomeTabState extends State<IncomeTab>
         type: income.type,
         description: income.description,
         amount: income.amount,
+        wallet: income.wallet,
       ),
     );
   }
@@ -117,11 +120,14 @@ class _IncomeTabState extends State<IncomeTab>
 
     final usedTypes = {for (final i in incomes) i.type};
     final type = usedTypes.contains(_type) ? _type : null;
+    final wallets = Wallet.sorted([for (final i in incomes) i.wallet]);
+    final wallet = wallets.contains(_wallet) ? _wallet : null;
     final query = normalizeText(_search.text);
     final visible = [
       for (final i in incomes)
         if ((type == null || i.type == type) &&
-            normalizeText(i.title).contains(query))
+            (wallet == null || i.wallet == wallet) &&
+            normalizeText('${i.title} ${i.wallet}').contains(query))
           i,
     ];
     double total(Iterable<Income> items) =>
@@ -157,6 +163,11 @@ class _IncomeTabState extends State<IncomeTab>
                 ),
             ],
           ),
+        WalletFilter(
+          wallets: wallets,
+          selected: wallet,
+          onChanged: (value) => setState(() => _wallet = value),
+        ),
         if (visible.isEmpty)
           const EmptyState(
             icon: Icons.search_off,
@@ -171,7 +182,10 @@ class _IncomeTabState extends State<IncomeTab>
             MovementCard(
               icon: Icons.payments_outlined,
               title: income.title,
-              subtitle: 'Ingreso ${income.type.label.toLowerCase()}',
+              subtitle: withWallet(
+                'Ingreso ${income.type.label.toLowerCase()}',
+                income.wallet,
+              ),
               amount: income.amount,
               amountColor: AppColors.income,
               menuTooltip: 'Opciones del ingreso',

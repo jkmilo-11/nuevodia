@@ -1,8 +1,10 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../models/monthly_summary.dart';
+import '../models/wallet.dart';
 import '../services/analysis_service.dart';
 import '../services/summary_service.dart';
+import '../services/wallet_service.dart';
 import '../state/app_state.dart';
 import '../theme/app_theme.dart';
 import '../utils/dates.dart';
@@ -26,6 +28,7 @@ class _AnalysisTabState extends State<AnalysisTab>
     with ReloadOnAppChange<AnalysisTab> {
   MonthlySummary? _summary;
   DailyAnalysis? _analysis;
+  List<WalletTotals> _wallets = const [];
   String? _error;
 
   @override
@@ -41,9 +44,14 @@ class _AnalysisTabState extends State<AnalysisTab>
         app.currentUser.id,
         app.month,
       );
+      final wallets = await WalletService().getMonthTotals(
+        app.currentUser.id,
+        app.month,
+      );
       if (!mounted || key != loadKey) return;
       setState(() {
         _analysis = analysis;
+        _wallets = wallets;
         _summary = summary;
         _error = null;
       });
@@ -79,6 +87,10 @@ class _AnalysisTabState extends State<AnalysisTab>
         const SizedBox(height: 12),
         _SpendingPaceCard(analysis: analysis, month: summary.month),
         const SizedBox(height: 12),
+        if (_wallets.any((w) => w.wallet.isNotEmpty)) ...[
+          _WalletsCard(totals: _wallets),
+          const SizedBox(height: 12),
+        ],
         if (summary.totalIncome > 0) ...[
           _IncomeSourcesCard(summary: summary),
           const SizedBox(height: 12),
@@ -468,6 +480,54 @@ class _IncomeSourcesCard extends StatelessWidget {
               'entró.',
               style: TextStyle(color: Colors.grey.shade700),
             ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Lo que entró y salió en el mes con cada tipo de dinero.
+class _WalletsCard extends StatelessWidget {
+  const _WalletsCard({required this.totals});
+
+  final List<WalletTotals> totals;
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(18),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'Por tipo de dinero',
+              style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+            ),
+            for (final total in totals)
+              Padding(
+                padding: const EdgeInsets.only(top: 14),
+                child: Row(
+                  children: [
+                    Icon(
+                      Wallet.icon(total.wallet),
+                      color: AppColors.brand,
+                      size: 20,
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        Wallet.label(total.wallet),
+                        style: const TextStyle(fontWeight: FontWeight.w600),
+                      ),
+                    ),
+                    _Figure('Entró', total.income, AppColors.income),
+                    const SizedBox(width: 8),
+                    _Figure('Salió', total.spent, AppColors.expense),
+                  ],
+                ),
+              ),
           ],
         ),
       ),

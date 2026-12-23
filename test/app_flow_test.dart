@@ -97,8 +97,29 @@ void main() {
     await settle(tester);
     await tester.enterText(find.widgetWithText(TextFormField, 'Valor'), '1000');
     await tester.tap(find.text('Pasivo'));
+    // Hay que decir dónde se recibió.
+    await tester.tap(find.text('Guardar ingreso'));
+    await settle(tester);
+    expect(find.text('Elige el tipo de dinero.'), findsOneWidget);
+    await tester.ensureVisible(find.text('Otro banco'));
+    await tester.tap(find.text('Otro banco'));
+    await settle(tester);
+    await tester.enterText(
+      find.widgetWithText(TextField, '¿Cuál banco?'),
+      'Davivienda',
+    );
     await tester.tap(find.text('Guardar ingreso'));
     await settle(tester, until: find.text('Nuevo gasto'));
+
+    // Propone el último tipo de dinero usado.
+    await settle(tester);
+    expect(
+      tester
+          .widget<ChoiceChip>(find.widgetWithText(ChoiceChip, 'Davivienda'))
+          .selected,
+      isTrue,
+    );
+    await tester.tap(find.text('Nequi'));
 
     // El gasto supera el saldo: avisa y deja cancelar.
     await tester.enterText(
@@ -160,6 +181,7 @@ void main() {
     await settle(tester);
     expect(find.byType(FloatingActionButton), findsNothing);
     expect(find.text('Hoy'), findsOneWidget);
+    expect(find.text('Alimentación · Nequi'), findsOneWidget);
     expect(find.text('Mercado'), findsOneWidget);
     await tester.tap(find.byTooltip('Opciones del gasto'));
     await settle(tester);
@@ -169,6 +191,7 @@ void main() {
     await tester.tap(find.text('Deshacer'));
     await settle(tester);
     expect(find.text('Mercado'), findsOneWidget);
+    expect(find.text('Alimentación · Nequi'), findsOneWidget);
 
     await tester.tap(find.widgetWithText(NavigationDestination, 'Ingresos'));
     await settle(tester);
