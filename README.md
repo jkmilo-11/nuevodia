@@ -2,7 +2,7 @@
 
 **NuevoDia** es una aplicación de finanzas personales hecha con **Flutter**. Sirve para llevar el control diario de lo que entra y lo que sale, saber cuánto dinero queda disponible y crear metas de ahorro.
 
-Los datos se guardan en una base de datos **SQLite local**, así que la app funciona sin servidor ni conexión a internet (Android solo la usa para saber si hay una versión nueva). En la web quedan dentro del navegador: si se borran los datos del navegador se pierden, por eso la app permite guardar un respaldo en CSV y volver a importarlo.
+Los datos se guardan en una base de datos **SQLite local**, así que la app funciona sin servidor ni conexión a internet (Android solo la usa para entrar con Google y saber si hay una versión nueva). En la web quedan dentro del navegador: si se borran los datos del navegador se pierden, por eso la app permite guardar un respaldo en CSV y volver a importarlo.
 
 **Pruébala en línea:** [jkmilo-11.github.io/nuevodia](https://jkmilo-11.github.io/nuevodia/) (se publica sola desde `main` con GitHub Actions).
 
@@ -20,7 +20,8 @@ Los datos se guardan en una base de datos **SQLite local**, así que la app func
 ## Funcionalidades
 
 - **Cuentas de usuario**: registro con confirmación de contraseña (mínimo 8 caracteres con letras y números) e inicio de sesión. Las contraseñas se procesan con PBKDF2-HMAC-SHA256 (600.000 iteraciones) y sal aleatoria, y tras 5 intentos fallidos hay una espera creciente que no se reinicia al recargar. Al recargar la web hay que volver a entrar.
-- **Bloqueo automático**: la app se bloquea tras 5 minutos sin uso y, en el teléfono, al salir de ella. Se desbloquea con la huella, el rostro o el PIN del teléfono, o con la contraseña, y se sigue donde se iba.
+- **Entrar con Google** (Android): crea una cuenta sin contraseña o se conecta a la que ya tenga ese correo. Supabase solo confirma quién es la persona; ingresos, gastos y metas no salen del teléfono. La clave de los datos queda protegida por el almacén seguro del teléfono, así que en otro teléfono se empieza de cero o se importa un respaldo.
+- **Bloqueo automático**: la app se bloquea tras 5 minutos sin uso y, en el teléfono, al salir de ella. Se desbloquea con la huella, el rostro o el PIN del teléfono, con la contraseña o con Google, y se sigue donde se iba.
 - **Datos cifrados**: cada cuenta tiene una clave de datos (AES-256-GCM) que se abre con la contraseña o, si se activa, con una sesión guardada en el teléfono que se usa tras confirmar la huella o el PIN y vence a los 30 días. Montos, descripciones, categorías, metas y el nombre se guardan cifrados; en claro quedan el correo, las fechas y el mes, que se usan para buscar. Si se olvida la contraseña, los datos no se pueden recuperar.
 - **Mes a mes**: un selector «‹ Diciembre 2026 ›» permite revisar cualquier mes anterior en el inicio, los gastos, los ingresos y el análisis.
 - **Saldo disponible**: saldo inicial + ingresos − gastos − lo apartado en metas. Se acumula de un mes a otro.
@@ -46,6 +47,7 @@ Los datos se guardan en una base de datos **SQLite local**, así que la app func
 | Seguridad | PBKDF2-HMAC-SHA256 (Web Crypto en el navegador, `crypto` en otras plataformas), AES-256-GCM (`pointycastle`), `flutter_secure_storage`, política de seguridad de contenido en `web/index.html` |
 | Archivos | `share_plus` (enviar el respaldo o el informe), `file_selector` (importar) y `pdf` (informe mensual) |
 | Teléfono | `local_auth` (huella o PIN), `http`, `package_info_plus` y `url_launcher` (aviso de versión nueva) |
+| Inicio con Google | `google_sign_in_android` y Supabase Auth (por su API REST) |
 | Gráficos | `fl_chart` |
 | Calidad | `flutter_test` (servicios, widgets y flujo completo), `flutter_lints`, GitHub Actions |
 
@@ -54,6 +56,7 @@ Los datos se guardan en una base de datos **SQLite local**, así que la app func
 ```text
 lib/
 ├── main.dart              # Punto de entrada: idioma, tema y recuperación de la sesión
+├── config.dart            # Datos públicos de Supabase y Google
 ├── database/              # Base de datos SQLite y sus migraciones numeradas
 ├── models/                # Usuario, ingreso, gasto, meta, aporte, categoría y resumen del mes
 ├── services/              # Lógica: cuentas, sesión, ingresos, gastos, metas, resumen y respaldo
@@ -115,11 +118,18 @@ storeFile=/ruta/a/upload-keystore.jks
 
 La [guía de Flutter](https://docs.flutter.dev/deployment/android#sign-the-app) explica cómo crear el archivo `.jks`. El identificador de la app es `co.nuevodia.app`.
 
+### Entrar con Google
+
+El botón aparece cuando `googleWebClientId`, en `lib/config.dart`, tiene un valor. Hace falta:
+
+1. En Google Cloud, un cliente OAuth de tipo **Aplicación web** (su id es `googleWebClientId`) y otro de tipo **Android**, con el paquete `co.nuevodia.app` y la huella SHA-1 de la clave de firma.
+2. En Supabase, **Authentication → Providers → Google** activado con el id y el secreto del cliente web. El secreto solo va en Supabase, nunca en el repositorio.
+
 ### Publicar una versión nueva del APK
 
-1. Sube `version` en `pubspec.yaml`, tanto el nombre como el número: de `2.2.0+4` a `2.3.0+5`.
+1. Sube `version` en `pubspec.yaml`, tanto el nombre como el número: de `2.3.0+5` a `2.4.0+6`.
 2. Compila con `flutter build apk --release --split-per-abi`, siempre con la misma clave. Con otra clave, Android no deja actualizar.
-3. Crea un release en GitHub con la etiqueta `v2.3.0` y adjunta solo `app-arm64-v8a-release.apk`.
+3. Crea un release en GitHub con la etiqueta `v2.4.0` y adjunta solo `app-arm64-v8a-release.apk`.
 
 Las apps instaladas muestran el aviso en Inicio la próxima vez que se abran.
 
@@ -135,7 +145,6 @@ Las pruebas usan una base de datos SQLite en memoria, así que no tocan los dato
 ## Próximos pasos
 
 - Leer recibos y facturas electrónicas con la cámara.
-- Inicio de sesión con Google.
 - Mostrar la evolución de varios meses en un mismo gráfico.
 - Categorías creadas por el usuario.
 

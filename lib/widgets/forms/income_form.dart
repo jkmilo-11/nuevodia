@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../models/income.dart';
 import '../../services/income_service.dart';
+import '../../services/wallet_service.dart';
 import '../../state/app_state.dart';
 import '../../utils/dates.dart';
 import '../../utils/error_message.dart';
@@ -63,6 +64,7 @@ class _IncomeFormState extends State<IncomeForm> {
       final amount = parseCurrencyText(_amount.text)!;
       final income = widget.income;
       if (income == null) {
+        WalletService.remember(app.currentUser.id, _wallet);
         await service.saveIncome(
           userId: app.currentUser.id,
           date: _date,

@@ -2,11 +2,15 @@ import 'package:material_ui/material_ui.dart';
 
 import '../services/auth_service.dart';
 import '../services/device_auth.dart';
+import '../services/google_account_service.dart';
+import '../services/google_auth.dart';
+import '../services/crypto/data_vault.dart';
 import '../services/session_service.dart';
 import '../state/app_state.dart';
 import '../theme/app_theme.dart';
 import '../utils/error_message.dart';
 import '../utils/input_limits.dart';
+import '../widgets/google_button.dart';
 
 /// Pone la pantalla de bloqueo encima de toda la app, incluidos los
 /// formularios abiertos: al desbloquear, siguen con lo que se había escrito.
@@ -56,6 +60,10 @@ class _LockScreenState extends State<LockScreen> {
 
   /// Se puede entrar con la huella o el PIN del teléfono.
   bool _quickUnlock = false;
+
+  /// Las cuentas creadas con Google pueden no tener contraseña.
+  bool _hasPassword = true;
+  bool _google = false;
   bool _asked = false;
   bool _busy = false;
   String? _error;
@@ -75,11 +83,20 @@ class _LockScreenState extends State<LockScreen> {
   }
 
   Future<void> _prepare() async {
+    final userId = AppScope.read(context).currentUser.id;
+    final hasPassword = await AuthService().hasPassword(userId);
+    final google =
+        GoogleAuth.instance.isAvailable &&
+        await GoogleAccountService().isLinked(userId);
     final quick =
         await DeviceAuth.instance.isAvailable() &&
         await _session.hasSavedSession();
     if (!mounted) return;
-    setState(() => _quickUnlock = quick);
+    setState(() {
+      _quickUnlock = quick;
+      _hasPassword = hasPassword;
+      _google = google;
+    });
     _askOnce();
   }
 
@@ -131,13 +148,29 @@ class _LockScreenState extends State<LockScreen> {
       password: _password.text,
     );
     if (user == null) return 'La contraseña no es correcta.';
-    // La sesión guardada vence a los 30 días: se renueva con la contraseña.
-    if (_quickUnlock) {
-      await _session.save(user.id);
-    }
+    await _renew(user.id);
     app.unlock();
     return null;
   });
+
+  Future<void> _unlockWithGoogle() => _run(() async {
+    final app = AppScope.read(context);
+    final identity = await GoogleAuth.instance.signIn();
+    if (identity == null) return null;
+    final user = await GoogleAccountService().open(identity);
+    if (user?.id != app.user?.id) {
+      if (user != null) DataVault.lock(user.id);
+      return 'Esa no es la cuenta de Google con la que entras.';
+    }
+    await _renew(user!.id);
+    app.unlock();
+    return null;
+  });
+
+  /// La sesión guardada vence a los 30 días: se renueva al entrar sin ella.
+  Future<void> _renew(int userId) async {
+    if (_quickUnlock) await _session.save(userId);
+  }
 
   Future<void> _signOut() async {
     final app = AppScope.read(context);
@@ -189,20 +222,21 @@ class _LockScreenState extends State<LockScreen> {
                     ),
                     const SizedBox(height: 24),
                   ],
-                  TextField(
-                    controller: _password,
-                    enabled: !_busy,
-                    obscureText: true,
-                    maxLength: InputLimits.password,
-                    autofillHints: const [AutofillHints.password],
-                    textInputAction: TextInputAction.done,
-                    onSubmitted: (_) => _unlockWithPassword(),
-                    decoration: const InputDecoration(
-                      labelText: 'Contraseña',
-                      prefixIcon: Icon(Icons.key_outlined),
-                      counterText: '',
+                  if (_hasPassword)
+                    TextField(
+                      controller: _password,
+                      enabled: !_busy,
+                      obscureText: true,
+                      maxLength: InputLimits.password,
+                      autofillHints: const [AutofillHints.password],
+                      textInputAction: TextInputAction.done,
+                      onSubmitted: (_) => _unlockWithPassword(),
+                      decoration: const InputDecoration(
+                        labelText: 'Contraseña',
+                        prefixIcon: Icon(Icons.key_outlined),
+                        counterText: '',
+                      ),
                     ),
-                  ),
                   if (_error != null) ...[
                     const SizedBox(height: 8),
                     Semantics(
@@ -213,20 +247,28 @@ class _LockScreenState extends State<LockScreen> {
                       ),
                     ),
                   ],
-                  const SizedBox(height: 14),
-                  SizedBox(
-                    height: 48,
-                    child: OutlinedButton(
-                      onPressed: _busy ? null : _unlockWithPassword,
-                      child: _busy
-                          ? const SizedBox(
-                              width: 20,
-                              height: 20,
-                              child: CircularProgressIndicator(strokeWidth: 2),
-                            )
-                          : const Text('Entrar con contraseña'),
+                  if (_hasPassword) ...[
+                    const SizedBox(height: 14),
+                    SizedBox(
+                      height: 48,
+                      child: OutlinedButton(
+                        onPressed: _busy ? null : _unlockWithPassword,
+                        child: _busy
+                            ? const SizedBox(
+                                width: 20,
+                                height: 20,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                ),
+                              )
+                            : const Text('Entrar con contraseña'),
+                      ),
                     ),
-                  ),
+                  ],
+                  if (_google) ...[
+                    const SizedBox(height: 10),
+                    GoogleButton(onPressed: _busy ? null : _unlockWithGoogle),
+                  ],
                   const SizedBox(height: 10),
                   TextButton(
                     onPressed: _busy ? null : _signOut,

@@ -1,12 +1,17 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../models/user.dart';
 import '../services/auth_service.dart';
 import '../services/device_auth.dart';
+import '../services/google_account_service.dart';
+import '../services/google_auth.dart';
 import '../services/session_service.dart';
 import '../state/app_state.dart';
 import '../theme/app_theme.dart';
 import '../utils/error_message.dart';
 import '../utils/input_limits.dart';
+import '../widgets/google_button.dart';
+import '../widgets/text_controllers_scope.dart';
 import 'profile_screen.dart' show DataLocationNotice;
 
 /// Inicio de sesión y registro.
@@ -131,13 +136,11 @@ class _AuthScreenState extends State<AuthScreen> {
 
   /// Si se pidió, guarda el correo y la sesión (para no tener que volver a
   /// entrar). Devuelve un aviso si no se pudo, sin impedir la entrada.
-  Future<String?> _persistLogin(int userId) async {
+  Future<String?> _persistLogin(AppUser user) async {
     try {
-      await _session.rememberEmail(
-        _rememberEmail ? _emailController.text.trim().toLowerCase() : null,
-      );
+      await _session.rememberEmail(_rememberEmail ? user.email : null);
       if (_deviceAuth && _useDeviceAuth) {
-        await _session.save(userId);
+        await _session.save(user.id);
       } else {
         await _session.clear();
       }
@@ -163,7 +166,6 @@ class _AuthScreenState extends State<AuthScreen> {
     if (!_formKey.currentState!.validate()) return;
 
     setState(() => _loading = true);
-    final app = AppScope.read(context);
     try {
       // Al registrarse la cuenta queda abierta: no hace falta calcular de
       // nuevo el hash de la contraseña para entrar.
@@ -184,36 +186,120 @@ class _AuthScreenState extends State<AuthScreen> {
         setState(() => _error = 'Correo o contraseña incorrectos.');
         return;
       }
-
-      final warning = await _persistLogin(user.id);
-      if (!mounted) return;
-      if (warning != null) {
-        await showDialog<void>(
-          context: context,
-          builder: (dialogContext) => AlertDialog(
-            title: const Text('Sesión iniciada'),
-            content: Text(warning),
-            actions: [
-              FilledButton(
-                onPressed: () => Navigator.pop(dialogContext),
-                child: const Text('Entendido'),
-              ),
-            ],
-          ),
-        );
-        if (!mounted) return;
-      }
-
-      await showDialog<void>(
-        context: context,
-        builder: (_) => const _SunWelcomeDialog(),
-      );
-      app.signIn(user);
+      await _enter(user);
     } catch (e) {
       if (mounted) setState(() => _error = friendlyError(e));
     } finally {
       if (mounted) setState(() => _loading = false);
     }
+  }
+
+  /// Entra con Google. La primera vez crea la cuenta, o la conecta a la que
+  /// ya tenía ese correo.
+  Future<void> _submitGoogle() async {
+    if (_loading || _emailLoading) return;
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    final accounts = GoogleAccountService();
+    try {
+      final identity = await GoogleAuth.instance.signIn();
+      if (identity == null) return;
+      var user = await accounts.open(identity);
+      if (user == null) {
+        if (await accounts.emailHasAccount(identity.email)) {
+          if (!mounted) return;
+          final password = await _askPassword(identity.email);
+          if (password == null) return;
+          user = await _auth.login(email: identity.email, password: password);
+          if (user == null) {
+            if (mounted) {
+              setState(() => _error = 'La contraseña no es correcta.');
+            }
+            return;
+          }
+          await accounts.link(user.id, identity);
+        } else {
+          user = await accounts.create(identity);
+        }
+      }
+      if (mounted) await _enter(user);
+    } catch (e) {
+      if (mounted) setState(() => _error = friendlyError(e));
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  Future<String?> _askPassword(String email) => showDialog<String>(
+    context: context,
+    builder: (dialogContext) => TextControllersScope(
+      initialTexts: const [''],
+      builder: (context, controllers) {
+        void confirm() => Navigator.pop(dialogContext, controllers.single.text);
+        return AlertDialog(
+          title: const Text('Conecta tu cuenta'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                'Ya tienes una cuenta con $email. Escribe su contraseña esta '
+                'vez; después podrás entrar con Google.',
+              ),
+              const SizedBox(height: 16),
+              TextField(
+                controller: controllers.single,
+                obscureText: true,
+                autofocus: true,
+                maxLength: InputLimits.password,
+                onSubmitted: (_) => confirm(),
+                decoration: const InputDecoration(
+                  labelText: 'Contraseña de NuevoDia',
+                  counterText: '',
+                ),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('Cancelar'),
+            ),
+            FilledButton(onPressed: confirm, child: const Text('Conectar')),
+          ],
+        );
+      },
+    ),
+  );
+
+  /// Recuerda lo que se pidió, saluda y abre la app.
+  Future<void> _enter(AppUser user) async {
+    final app = AppScope.read(context);
+    final warning = await _persistLogin(user);
+    if (!mounted) return;
+    if (warning != null) {
+      await showDialog<void>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('Sesión iniciada'),
+          content: Text(warning),
+          actions: [
+            FilledButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('Entendido'),
+            ),
+          ],
+        ),
+      );
+      if (!mounted) return;
+    }
+
+    await showDialog<void>(
+      context: context,
+      builder: (_) => const _SunWelcomeDialog(),
+    );
+    app.signIn(user);
   }
 
   @override
@@ -481,6 +567,12 @@ class _AuthScreenState extends State<AuthScreen> {
                                           ),
                                   ),
                                 ),
+                                if (GoogleAuth.instance.isAvailable) ...[
+                                  const SizedBox(height: 10),
+                                  GoogleButton(
+                                    onPressed: busy ? null : _submitGoogle,
+                                  ),
+                                ],
                                 if (_canQuickEnter && !_isRegister) ...[
                                   const SizedBox(height: 10),
                                   OutlinedButton.icon(

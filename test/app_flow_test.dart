@@ -119,6 +119,12 @@ void main() {
           .selected,
       isTrue,
     );
+    expect(
+      tester
+          .widget<ChoiceChip>(find.widgetWithText(ChoiceChip, 'Nequi'))
+          .selected,
+      isFalse,
+    );
     await tester.tap(find.text('Nequi'));
 
     // El gasto supera el saldo: avisa y deja cancelar.
@@ -195,9 +201,11 @@ void main() {
 
     await tester.tap(find.widgetWithText(NavigationDestination, 'Ingresos'));
     await settle(tester);
-    expect(find.text('Ingreso pasivo'), findsWidgets);
+    // Se recibió en dos bancos: también se puede filtrar por ellos.
+    expect(find.widgetWithText(ChoiceChip, 'Davivienda'), findsOneWidget);
     await tester.tap(find.widgetWithText(ChoiceChip, 'Pasivos'));
     await settle(tester);
+    expect(find.text('Ingreso pasivo'), findsOneWidget);
     expect(find.text('1 ingreso'), findsOneWidget);
 
     // El botón atrás del teléfono vuelve a Inicio en vez de cerrar la app.
